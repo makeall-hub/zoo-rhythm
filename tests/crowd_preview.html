@@ -1,0 +1,12 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0;background:#2a0f46">
+<canvas id="c" width="1800" height="700"></canvas>
+<script type="module">
+import { buildBackFrames, BACK_KIND_NAMES } from '../js/render/hd/crowd.js';
+const ctx = document.getElementById('c').getContext('2d');
+const g = ctx.createLinearGradient(0,0,0,700); g.addColorStop(0,'#3a1660'); g.addColorStop(1,'#12061f'); ctx.fillStyle=g; ctx.fillRect(0,0,1800,700);
+const holds=['wave','clap','pump','stick','phone','wave','stick','phone','clap','wave'];
+const hats=[ 'glow',null,'beanie',null,'party',null,'glow','beanie',null,'party'];
+BACK_KIND_NAMES.forEach((k,i)=>{ const fr=buildBackFrames({kind:k,coat:['#5a3a8a','#2f4a8a','#8a2f62','#2f6a7a'][i%4],scarf:i%2?'#ff5fc8':null,hat:hats[i],hold:holds[i],stick:'#3ef0e0',seed:i});
+  ctx.drawImage(fr[0], i*180, 20); ctx.drawImage(fr[1], i*180, 330); });
+window.done=true;
+</script></body></html>

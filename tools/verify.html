@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<title>ZOO RHYTHM · 1단계 동작 인식 검증 도구</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #120428; color: #fff; font-family: "Pretendard", "Noto Sans KR", "Malgun Gothic", sans-serif; }
+  header { display: flex; gap: 12px; align-items: center; padding: 10px 16px; background: #1e0a44; flex-wrap: wrap; }
+  header h1 { font-size: 20px; margin: 0 12px 0 0; }
+  button, select { font: inherit; padding: 8px 12px; border-radius: 10px; border: 0; background: #3ee8ff; color: #14062b; font-weight: 800; cursor: pointer; }
+  select { background: #2a1458; color: #fff; }
+  #stat { margin-left: auto; font-family: monospace; font-size: 14px; color: #ffd23e; }
+  main { display: grid; grid-template-columns: 1fr 520px; gap: 12px; padding: 12px; }
+  canvas { width: 100%; background: #000; border-radius: 12px; }
+  .side { display: flex; flex-direction: column; gap: 10px; }
+  .card { background: #1e0a44; border-radius: 12px; padding: 12px; }
+  .card h3 { margin: 0 0 8px; font-size: 16px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  td, th { padding: 3px 4px; border-bottom: 1px solid #2e1a5a; text-align: center; }
+  .ok { color: #7dff5a; } .bad { color: #ff6aa8; } .mono { font-family: monospace; font-size: 12px; }
+  #target { font-size: 26px; font-weight: 900; color: #ffd23e; }
+  p.note { font-size: 13px; color: #b9a8e8; margin: 4px 0; line-height: 1.5; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎯 1단계 기술 검증: 다중 인물 · 6동작 인식</h1>
+  <button id="start">카메라 시작</button>
+  <label>검출 방식 <select id="strategy"><option value="strips2">2구역 (기본)</option><option value="strips3">3구역</option><option value="multi">전체 1장</option></select></label>
+  <label>모델 <select id="model"><option value="lite">lite</option><option value="full">full</option></select></label>
+  <label>민감도 <select id="sens"><option>0.85</option><option selected>1.0</option><option>1.15</option></select></label>
+  <button id="testBtn">조합 테스트 시작</button>
+  <button id="export">결과 저장(JSON)</button>
+  <span id="stat">대기</span>
+</header>
+<main>
+  <canvas id="view" width="1280" height="720"></canvas>
+  <div class="side">
+    <div class="card">
+      <h3>조합 정확도 테스트 <span id="target">-</span></h3>
+      <p class="note">화면의 목표 동작을 <b>모든 참가자가 동시에</b> 수행하세요. 3초 안에 '정확히 그 입력만' 켜지면 성공, 다른 입력이 같이 켜지면 오인식으로 기록됩니다.</p>
+      <table id="combo"></table>
+    </div>
+    <div class="card">
+      <h3>플레이어별 동작 감지 (온셋 횟수)</h3>
+      <table id="acts"></table>
+    </div>
+    <div class="card">
+      <h3>인식 성능</h3>
+      <div id="perf" class="mono"></div>
+      <p class="note">합격 기준(권장): 참가자 수만큼 안정적으로 인식(동시 인식 비율 95%↑), 추론 30ms↓(20fps↑), 조합 테스트 성공률 90%↑, 좌우 혼동 0회, ID 교체 거의 없음.</p>
+    </div>
+    <div class="card"><h3>실시간 특징값</h3><div id="feat" class="mono"></div></div>
+  </div>
+</main>
+<script type="module" src="verify.js"></script>
+</body>
+</html>

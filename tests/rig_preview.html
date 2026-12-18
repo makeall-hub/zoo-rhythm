@@ -1,0 +1,13 @@
+<!DOCTYPE html><html><body style="margin:0;background:#1a2a4a"><canvas id="c" width="1600" height="900"></canvas>
+<script type="module">
+import { drawCritter, CAST, poseFromActions, dancePose, drawCrowd } from '../js/render/rig.js';
+const ctx = document.getElementById('c').getContext('2d');
+const g = ctx.createLinearGradient(0,0,0,900); g.addColorStop(0,'#2b3d78'); g.addColorStop(1,'#9fc4e8'); ctx.fillStyle=g; ctx.fillRect(0,0,1600,900);
+const names = ['diva','penguin','dj','bear','moose','otter','redpanda','beaver','alpaca'];
+names.forEach((n,i) => drawCritter(ctx, CAST[n], dancePose(['sing','hype','dj','drum','brass','sway','sway','sway','sway'][i], 0.25+i*0.3, 0.7), 100+i*175, 380, 1.25, 1));
+const acts = [['L-UP'],['R-OUT'],['L-KNEE'],['L-UP','R-UP'],['L-OUT','R-KNEE'],['R-UP','L-KNEE'],[], ['L-OUT','R-OUT']];
+acts.forEach((a,i) => drawCritter(ctx, CAST[['otter','redpanda','beaver','alpaca'][i%4]], poseFromActions(a, 0.3), 120+i*190, 700, 1.0, 0));
+ctx.fillStyle='#fff'; ctx.font='20px sans-serif'; acts.forEach((a,i)=>ctx.fillText(a.join('+')||'idle', 70+i*190, 730));
+for (let i=0;i<10;i++) drawCrowd(ctx, i, 80+i*155, 860, 0.9, 0.3, 0.8, ['#ff5a6e','#3e7bff','#ffd23e'][i%3], i%2?'#7dff9a':null);
+window.done = true;
+</script></body></html>

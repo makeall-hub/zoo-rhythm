@@ -1,0 +1,26 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../css/style.css"></head><body style="margin:0;background:#000">
+<canvas id="c" width="1920" height="1080"></canvas>
+<script type="module">
+import { buildAllHD, drawHD, crowdSprite, CROWD_KINDS } from '../js/render/hd/cast.js';
+import { poseFromActions, dancePose } from '../js/render/rig.js';
+import { paintFinale } from '../js/render/winter.js';
+import { text } from '../js/render/draw.js';
+await document.fonts.load('400 20px "ZF Jua"');
+const ctx = document.getElementById('c').getContext('2d');
+const t0 = performance.now();
+await buildAllHD();
+const buildMs = Math.round(performance.now() - t0);
+ctx.drawImage(paintFinale(), 0, 0);
+// 무대 캐릭터 (표정 다양하게)
+const band = [['moose', 'brass', 'happy'], ['penguin', 'hype', 'joy'], ['diva', 'sing', 'sing'], ['penguin', 'hype', 'wink'], ['bear', 'drum', 'star'], ['dj', 'dj', 'happy']];
+band.forEach(([k, st, ex], i) => { const p = dancePose(st, 0.3 + i * 0.37, 0.8); p.expr = ex; drawHD(ctx, k, p, 260 + i * 280, 560, k === 'diva' ? 1.2 : 1.1, 1); text(ctx, `${k} · ${ex}`, 260 + i * 280, 590, { size: 22, stroke: '#26173d', strokeW: 5 }); });
+// 마스코트: 게임 동작 따라하기
+const acts = [[['L-UP'], 'happy'], [['R-OUT', 'L-KNEE'], 'joy'], [['L-UP', 'R-UP'], 'star'], [['R-KNEE'], 'surprised'], [['L-OUT', 'R-OUT'], 'wink'], [[], 'normal'], [['R-UP', 'L-KNEE'], 'joy'], [['L-KNEE'], 'happy']];
+acts.forEach(([a, ex], i) => { const p = poseFromActions(a, 0.2); p.expr = ex; drawHD(ctx, ['otter', 'redpanda', 'beaver', 'alpaca'][i % 4], p, 130 + i * 236, 900, 1.0, 1); text(ctx, (a.join('+') || '기본') + ' · ' + ex, 130 + i * 236, 930, { size: 19, stroke: '#26173d', strokeW: 5 }); });
+// 관객
+CROWD_KINDS.forEach((k, i) => { const c = crowdSprite(k, ['#ff5a6e', '#3e7bff', '#ffd23e', '#7dff9a'][i % 4], i % 2 ? '#7ad7ff' : null); ctx.drawImage(c, 20 + i * 190, 960, 136, 192); });
+// 1프레임 비용
+const c2 = document.createElement('canvas'); c2.width = 1920; c2.height = 1080; const x2 = c2.getContext('2d');
+let t1 = performance.now(); for (let i = 0; i < 50; i++) { drawHD(x2, 'otter', poseFromActions(['L-UP', 'R-KNEE'], 0.2), 400, 900, 1, 1); } x2.getImageData(0, 0, 1, 1);
+window.result = { buildMs, perCharMs: ((performance.now() - t1) / 50).toFixed(2) };
+</script></body></html>

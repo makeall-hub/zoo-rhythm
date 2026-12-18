@@ -1,0 +1,94 @@
+// 자세 인식 전용 Worker (1단계 최적화)
+// - MediaPipe 추론을 화면 그리기(메인 스레드)와 다른 스레드에서 실행해, 추론 시간이 화면 프레임을 막지 않게 한다.
+// - 일반(classic) Worker 로 실행: MediaPipe 가 importScripts 로 기존 엔진(vision_wasm_internal.js)을 그대로 불러온다
+//   → Worker 전용 엔진 파일을 추가로 넣지 않아도 된다 (단일 HTML 크기 유지).
+// - 라이브러리: 단일 HTML 빌드에서는 이 스크립트 앞에 IIFE 번들(self.Vision)이 붙어 있고,
+//   폴더 실행에서는 메인이 알려 준 주소(vendor/mediapipe/vision_bundle.js)를 importScripts 한다.
+// - 메시지
+//   메인 → { type:'init', libUrl, wasmLoaderPath, wasmBinaryPath | loaderData, wasmData (ArrayBuffer), model(ArrayBuffer), delegate, strips, conf }
+//   메인 → { type:'frame', id, frame(VideoFrame|ImageBitmap), ts }      (frame 은 transfer, 여기서 close)
+//   Worker → { type:'ready', delegate } | { type:'error', msg } | { type:'result', id, landmarks, inferMs, error? }
+/* eslint-env worker */
+'use strict';
+
+let instances = []; // [{ lm, strip, canvas, ctx }]
+
+function torsoCenterX(lm) {
+  let s = 0, n = 0;
+  for (const i of [11, 12, 23, 24]) if (lm[i]) { s += lm[i].x; n++; }
+  return n ? s / n : 0.5;
+}
+
+async function init(m) {
+  for (const it of instances) { try { it.lm.close(); } catch (_) {} }
+  instances = [];
+  if (!self.Vision) importScripts(m.libUrl);
+  const lib = self.Vision;
+  if (!lib || !lib.PoseLandmarker) throw new Error('MediaPipe 라이브러리를 불러오지 못했습니다');
+  if (typeof OffscreenCanvas === 'undefined') throw new Error('OffscreenCanvas 미지원');
+  // 단일 HTML(특히 file://)에서는 엔진 데이터를 받아 Worker 안에서 blob 주소를 만든다
+  const loader = m.loaderData ? URL.createObjectURL(new Blob([m.loaderData], { type: 'text/javascript' })) : m.wasmLoaderPath;
+  const binary = m.wasmData ? URL.createObjectURL(new Blob([m.wasmData], { type: 'application/wasm' })) : m.wasmBinaryPath;
+  const fileset = { wasmLoaderPath: loader, wasmBinaryPath: binary };
+  const buf = new Uint8Array(m.model);
+  const c = m.conf;
+  for (const strip of m.strips) {
+    const lm = await lib.PoseLandmarker.createFromOptions(fileset, {
+      baseOptions: { modelAssetBuffer: buf, delegate: m.delegate },
+      runningMode: 'VIDEO',
+      numPoses: strip.numPoses,
+      minPoseDetectionConfidence: c.minPoseDetectionConfidence,
+      minPosePresenceConfidence: c.minPosePresenceConfidence,
+      minTrackingConfidence: c.minTrackingConfidence,
+      outputSegmentationMasks: false,
+    });
+    const multi = m.strips.length > 1;
+    const canvas = multi ? new OffscreenCanvas(1, 1) : null;
+    instances.push({ lm, strip, canvas, ctx: null });
+  }
+}
+
+/** poseEngine.js 의 detect 와 같은 계산 (구역별 검출 → 전체 화면 좌표로 변환, 몸 중심 구역만 채택) */
+function detect(source, ts) {
+  if (instances.length === 1) return instances[0].lm.detectForVideo(source, ts).landmarks;
+  const sw = source.displayWidth || source.videoWidth || source.width, sh = source.displayHeight || source.videoHeight || source.height;
+  const out = [];
+  for (const it of instances) {
+    const { x0, x1, core } = it.strip;
+    const srcW = (x1 - x0) * sw;
+    const scale = Math.min(1, 720 / sh);
+    const cw = Math.round(srcW * scale), ch = Math.round(sh * scale);
+    if (it.canvas.width !== cw || it.canvas.height !== ch || !it.ctx) { it.canvas.width = cw; it.canvas.height = ch; it.ctx = it.canvas.getContext('2d', { willReadFrequently: false }); }
+    it.ctx.drawImage(source, x0 * sw, 0, srcW, sh, 0, 0, cw, ch);
+    const r = it.lm.detectForVideo(it.canvas, ts);
+    for (const pose of r.landmarks) {
+      const mapped = pose.map((p) => ({ x: x0 + p.x * (x1 - x0), y: p.y, z: p.z, visibility: p.visibility, presence: p.presence }));
+      const cx = torsoCenterX(mapped);
+      if (cx >= core[0] && cx < core[1]) out.push(mapped);
+    }
+  }
+  return out;
+}
+
+self.onmessage = async (e) => {
+  const m = e.data;
+  if (m.type === 'init') {
+    try { await init(m); self.postMessage({ type: 'ready', delegate: m.delegate }); }
+    catch (err) { self.postMessage({ type: 'error', msg: String((err && err.message) || err) }); }
+  } else if (m.type === 'frame') {
+    const t0 = performance.now();
+    try {
+      const landmarks = detect(m.frame, m.ts);
+      // 랜드마크를 일반 객체로 복사 (구조화 복제 대상)
+      const plain = landmarks.map((pose) => pose.map((p) => ({ x: p.x, y: p.y, z: p.z, visibility: p.visibility, presence: p.presence })));
+      self.postMessage({ type: 'result', id: m.id, landmarks: plain, inferMs: performance.now() - t0 });
+    } catch (err) {
+      self.postMessage({ type: 'result', id: m.id, landmarks: [], inferMs: performance.now() - t0, error: String((err && err.message) || err) });
+    } finally {
+      try { m.frame.close(); } catch (_) {}
+    }
+  } else if (m.type === 'close') {
+    for (const it of instances) { try { it.lm.close(); } catch (_) {} }
+    instances = [];
+  }
+};

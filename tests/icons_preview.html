@@ -1,0 +1,10 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../css/style.css"></head><body style="margin:0;background:#1a0830">
+<canvas id="c" width="1100" height="300"></canvas>
+<script type="module">
+import { actionIcon } from '../js/render/icons.js';
+import { text } from '../js/render/draw.js';
+await document.fonts.load('400 20px "ZF Jua"');
+const ctx = document.getElementById('c').getContext('2d');
+['L-UP','R-UP','L-OUT','R-OUT','L-KNEE','R-KNEE','TURN'].forEach((a,i)=>{ actionIcon(ctx,a,90+i*150,110,56); actionIcon(ctx,a,90+i*150,230,24,{lit:false}); text(ctx,a,90+i*150,190,{size:18}); });
+window.done=true;
+</script></body></html>

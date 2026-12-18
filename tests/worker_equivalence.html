@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head><meta charset="utf-8"><title>Worker / 메인 스레드 인식 결과 비교</title></head>
+<body style="background:#222;color:#eee;font-family:monospace">
+<p>같은 입력 프레임을 메인 스레드 PoseEngine 과 Worker PoseEngine 에 넣어 랜드마크를 비교합니다 (node server.cjs 후 열기).</p>
+<canvas id="c" width="1280" height="720"></canvas>
+<pre id="out">실행 중…</pre>
+<script type="module">
+// 사람 모양(게임 캐릭터)을 그린 프레임을 '가짜 비디오'처럼 양쪽 엔진에 같은 순서·같은 시각으로 넣고 결과를 비교한다.
+import { PoseEngine } from '../js/vision/poseEngine.js';
+import { drawCritter, CAST } from '../js/render/rig.js';
+
+const c = document.getElementById('c'), x = c.getContext('2d');
+const out = document.getElementById('out');
+const log = (s) => { out.textContent += '\n' + s; };
+function frame(i) {
+  x.fillStyle = '#dfe6ee'; x.fillRect(0, 0, 1280, 720);
+  const a = 0.6 + Math.sin(i * 0.3) * 0.6; // 팔을 조금씩 움직임
+  const pose = { arms: { L: { a1: a, a2: a * 0.5 }, R: { a1: 1.2 - a * 0.3, a2: 0.4 } }, legs: { L: 0, R: (i % 10) / 20 }, bob: 0, expr: 'normal' };
+  const S = +(new URLSearchParams(location.search).get('scale') || 3);
+  drawCritter(x, CAST.otter, pose, 380, 690, S, i / 30);
+  drawCritter(x, CAST.redpanda, pose, 900, 690, S, i / 30);
+}
+
+const strategy = new URLSearchParams(location.search).get('strategy') || 'strips2';
+const main = new PoseEngine(), work = new PoseEngine();
+out.textContent = `strategy ${strategy}`;
+await main.init({ model: 'lite', strategy, _noWorker: true });
+await work.init({ model: 'lite', strategy });
+log(`main: threaded=${main.threaded} delegate=${main.delegate} | worker: threaded=${work.threaded} delegate=${work.delegate} ${work.workerError || ''}`);
+
+// Worker 엔진에 프레임 하나를 넣고 결과를 기다리는 도우미 (start() 의 내부 프로토콜과 같은 메시지 사용)
+let seq = 1;
+function workerDetect(bitmap, ts) {
+  return new Promise((res) => {
+    const id = seq++;
+    work.worker.onmessage = (e) => { if (e.data.type === 'result' && e.data.id === id) res(e.data); };
+    work.worker.postMessage({ type: 'frame', id, frame: bitmap, ts }, [bitmap]);
+  });
+}
+
+let maxDiff = 0, frames = 0, countMismatch = 0, posesSeen = 0;
+const N = 40;
+for (let i = 0; i < N; i++) {
+  frame(i);
+  const ts = 1000 + i * 33;
+  const r1 = main.detect(c, ts).landmarks;
+  const bmp = await createImageBitmap(c);
+  const r2 = (await workerDetect(bmp, ts)).landmarks;
+  frames++;
+  posesSeen += r1.length;
+  if (r1.length !== r2.length) { countMismatch++; continue; }
+  const sortX = (L) => [...L].sort((p, q) => p[0].x - q[0].x);
+  const A = sortX(r1), B = sortX(r2);
+  for (let k = 0; k < A.length; k++) for (let j = 0; j < 33; j++) {
+    maxDiff = Math.max(maxDiff, Math.abs(A[k][j].x - B[k][j].x), Math.abs(A[k][j].y - B[k][j].y));
+  }
+}
+const result = { frames, posesSeen, countMismatch, maxDiff: +maxDiff.toFixed(6) };
+log('RESULT ' + JSON.stringify(result));
+window.__result = result;
+</script>
+</body>
+</html>

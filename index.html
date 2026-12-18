@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Zootopia Festival — 100주년 겨울 축제</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <!-- 부팅: 브라우저 정책상 소리·카메라·전체화면은 첫 클릭이 필요 → 운영자가 한 번만 클릭 -->
+  <div id="boot">
+    <div class="card">
+      <h1>Zootopia Festival</h1>
+      <p class="sub">100주년 겨울 축제 · 체감형 협동 리듬게임</p>
+      <button id="bootStart" class="big">🎪 부스 오픈 (카메라 켜고 시작)</button>
+      <button id="bootDemo" class="small">카메라 없이 데모만 보기</button>
+      <ul>
+        <li>카메라 영상은 이 컴퓨터 안에서 실시간 인식에만 쓰이며 <b>저장·전송되지 않습니다</b>.</li>
+        <li>운영 키: <b>F</b> 전체화면 · <b>S</b> 설정 · <b>Esc</b> 처음으로 · <b>D</b> 데모 · <b>C</b> 지연 보정 · <b>`</b> 디버그</li>
+        <li>권장: 카메라에서 3~4m 떨어져 서고, 참가자끼리 1.5m 간격</li>
+      </ul>
+    </div>
+  </div>
+
+  <div id="settings" class="hidden">
+    <div class="panel">
+      <h2>운영자 설정</h2>
+      <div class="body"></div>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

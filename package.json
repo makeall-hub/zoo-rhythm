@@ -1,0 +1,16 @@
+{
+  "name": "zoo-rhythm",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ZOO RHYTHM - 웹캠 체감형 1~4인 협동 리듬게임 (학교 축제용)",
+  "type": "module",
+  "scripts": {
+    "start": "node server.cjs",
+    "test": "node tests/test-vision.mjs && node tests/test-game.mjs",
+    "build": "node tools/build-single.mjs",
+    "build:full": "node tools/build-single.mjs --models=lite,full"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

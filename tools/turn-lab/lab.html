@@ -1,0 +1,97 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<script type="importmap">{ "imports": { "three": "/turnlab/node_modules/three/build/three.module.js", "three/addons/": "/turnlab/node_modules/three/examples/jsm/" } }</script>
+</head><body style="margin:0;background:#000">
+<canvas id="c" width="1280" height="720"></canvas>
+<script type="module">
+// 턴 인식 검증 실험실: 3D 인물을 제자리에서 돌리며 렌더링 → 게임과 같은 MediaPipe PoseLandmarker 에 넣고 랜드마크 기록
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+const vision = await import('/zoo-rhythm/vendor/mediapipe/vision_bundle.mjs');
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(1280, 720, false);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#8a8f9e');
+const cam = new THREE.PerspectiveCamera(55, 16 / 9, 0.1, 100);
+scene.add(new THREE.HemisphereLight('#ffffff', '#555566', 1.6));
+const sun = new THREE.DirectionalLight('#ffffff', 2.2); sun.position.set(2, 4, 5); scene.add(sun);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshStandardMaterial({ color: '#6e6a66' })); floor.rotation.x = -Math.PI / 2; scene.add(floor);
+const wall = new THREE.Mesh(new THREE.PlaneGeometry(40, 10), new THREE.MeshStandardMaterial({ color: '#b9b4aa' })); wall.position.set(0, 5, -3); scene.add(wall);
+
+const loader = new GLTFLoader();
+const cache = {};
+async function load(name) { if (!cache[name]) cache[name] = await loader.loadAsync(`/turnlab/assets/${name}.glb`); return cache[name]; }
+
+let people = [];
+async function setup(list) { // list: [{ model, x, anim, animT }]
+  for (const p of people) scene.remove(p.obj);
+  people = [];
+  for (const d of list) {
+    const g = await load(d.model);
+    const obj = SkeletonUtils.clone(g.scene);
+    obj.position.set(d.x, 0, 0);
+    scene.add(obj);
+    const mixer = new THREE.AnimationMixer(obj);
+    const clip = g.animations.find((a) => a.name === d.anim) || g.animations[0];
+    if (clip) { const act = mixer.clipAction(clip); act.play(); mixer.setTime(d.animT || 0); }
+    // 키 1.75m 로 맞춤
+    obj.updateMatrixWorld(true); const box = new THREE.Box3().setFromObject(obj, true); const h = box.max.y - box.min.y;
+    obj.scale.multiplyScalar(1.75 / h);
+    obj.updateMatrixWorld(true); const b2 = new THREE.Box3().setFromObject(obj, true); obj.position.y -= b2.min.y; (window.labDbg ||= []).push([d.model, h, b2.min.toArray(), b2.max.toArray()]);
+    people.push({ obj, mixer, d });
+  }
+}
+
+let FS = null;
+async function lmk(model, numPoses) {
+  FS ||= await vision.FilesetResolver.forVisionTasks('/zoo-rhythm/vendor/mediapipe/wasm');
+  return await vision.PoseLandmarker.createFromOptions(FS, {
+    baseOptions: { modelAssetPath: `/zoo-rhythm/models/pose_landmarker_${model}.task`, delegate: 'CPU' },
+    runningMode: 'VIDEO', numPoses, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5,
+  });
+}
+
+/**
+ * cfg: { people:[{model,x,anim,animT,yaw:(t)=>rad 문자열}], camZ, camY, model, numPoses, fps, dur, strips }
+ * 반환: 프레임별 [{ t, yaw:[...], poses:[[ [x,y,z,v] x33 ], ...] }]
+ */
+window.run = async (cfg) => {
+  await setup(cfg.people);
+  cam.position.set(0, cfg.camY ?? 1.25, cfg.camZ ?? 4.2); cam.lookAt(0, 0.95, 0);
+  const yawFns = cfg.people.map((p) => new Function('t', 'return ' + (p.yaw || '0')));
+  const strips = cfg.strips || [{ x0: 0, x1: 1, core: [0, 1], numPoses: cfg.numPoses || 1 }];
+  const marks = []; for (const s of strips) marks.push(await lmk(cfg.model || 'lite', s.numPoses));
+  // 각 구역별로 따로 VIDEO 모드 상태가 필요 → 구역마다 새 landmarker
+  const crops = strips.map((s) => { const c = document.createElement('canvas'); c.width = Math.round(1280 * (s.x1 - s.x0)); c.height = 720; return c; });
+  const out = [];
+  const n = Math.round(cfg.dur * cfg.fps);
+  const t0 = (window.__ts || 0) + 1000;
+  for (let i = 0; i <= n; i++) {
+    const t = i / cfg.fps;
+    people.forEach((p, k) => { p.obj.rotation.y = yawFns[k](t); p.mixer.setTime((p.d.animT || 0) + (p.d.animate ? t : 0)); });
+    renderer.render(scene, cam);
+    const ts = t0 + i * (1000 / cfg.fps);
+    const poses = [];
+    strips.forEach((s, si) => {
+      const c = crops[si], x = c.getContext('2d');
+      x.drawImage(canvas, s.x0 * 1280, 0, c.width, 720, 0, 0, c.width, 720);
+      const r = marks[si].detectForVideo(c, ts);
+      for (const lm of r.landmarks || []) {
+        const full = lm.map((p) => [s.x0 + p.x * (s.x1 - s.x0), p.y, p.z, p.visibility ?? 1]);
+        const cx = (full[11][0] + full[12][0] + full[23][0] + full[24][0]) / 4;
+        if (cx >= s.core[0] && cx < s.core[1]) poses.push(full);
+      }
+    });
+    out.push({ t, yaw: people.map((p) => p.obj.rotation.y), poses });
+    if (cfg.snapEvery && i % cfg.snapEvery === 0) (window.snaps ||= []).push(canvas.toDataURL('image/jpeg', 0.7));
+  }
+  window.__ts = t0 + (n + 1) * (1000 / cfg.fps) + 5000;
+  for (const m of marks) m.close(); // 다음 실험은 새 추적 상태로
+  return out;
+};
+window.anims = async () => { const o = {}; for (const m of ['Soldier', 'Xbot', 'Michelle']) o[m] = (await load(m)).animations.map((a) => a.name); return o; };
+window.ready = true;
+</script></body></html>
