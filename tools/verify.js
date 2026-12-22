@@ -91,13 +91,14 @@ function evalTest(now) {
 function render(now) {
   requestAnimationFrame(render);
   evalTest(now);
+  pose.updateLayout(hub.tracker.tracks.filter((t) => t.confirmed).length); // 게임과 같은 규칙: 혼자면 전체 화면
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 1280, 720);
   const R = { x: 0, y: 0, w: 1280, h: 720 };
   if (cam.status === 'on') { ctx.save(); ctx.translate(1280, 0); ctx.scale(-1, 1); ctx.drawImage(cam.video, 0, 0, 1280, 720); ctx.restore(); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(0, 0, 1280, 720); }
-  // 검출 구역 표시
-  if (pose.instances.length > 1) {
+  // 검출 구역 표시 (혼자 모드에서는 전체 화면 검출이라 표시 안 함)
+  if (pose.instances.filter((i) => !i.strip.solo).length > 1 && pose.layout !== 'solo') {
     ctx.strokeStyle = 'rgba(255,210,62,0.6)'; ctx.setLineDash([8, 8]);
-    for (const it of pose.instances) for (const c of [it.strip.core[0], it.strip.core[1]]) { const x = (1 - c) * 1280; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 720); ctx.stroke(); }
+    for (const it of pose.instances.filter((i) => !i.strip.solo)) for (const c of [it.strip.core[0], it.strip.core[1]]) { const x = (1 - c) * 1280; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 720); ctx.stroke(); }
     ctx.setLineDash([]);
   }
   hub.slots.forEach((s) => {
@@ -133,7 +134,7 @@ function tables() {
   const present = hub.realPresence;
   const steady = S.posesHist.length ? (S.posesHist.filter((n) => n === Math.max(...S.posesHist)).length / S.posesHist.length) : 0;
   $('perf').innerHTML = [
-    `영상 ${cam.video.videoWidth || '-'}x${cam.video.videoHeight || '-'} · ${pose.delegate || '-'} · ${pose.modelName || '-'} · ${pose.strategy}`,
+    `영상 ${cam.video.videoWidth || '-'}x${cam.video.videoHeight || '-'} · ${pose.delegate || '-'} · ${pose.modelName || '-'} · ${pose.strategy}${pose.hasSolo ? ' · ' + (pose.layout === 'solo' ? '혼자: 전체 화면(' + pose.soloModelName + ')' : '구역별') : ''}`,
     `인식 FPS ${pose.stats.fps} · 추론 중앙값 ${inf.length ? inf[Math.floor(inf.length / 2)].toFixed(1) : '-'}ms · p95 ${inf.length ? inf[Math.floor(inf.length * 0.95)].toFixed(1) : '-'}ms`,
     `현재 확정 인원 ${present}명 · 최근 프레임별 검출 수 ${JSON.stringify(h)}`,
     `최대 인원 동시 인식 비율 ${(steady * 100).toFixed(0)}% · 새로 생긴 트랙 수 ${S.tracksCreated} (사람 수보다 많이 늘면 ID 교체 발생)`,

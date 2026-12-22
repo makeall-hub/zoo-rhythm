@@ -198,7 +198,7 @@ export class PlayScene {
     const beat = this.beat ?? 0;
     const gauge = this.score.gauge;
     const intensity = clamp(0.2 + (gauge / 100) * 0.6 + this.lightBoost * 0.15 + (this.sectionIdx === 3 ? 0.1 : 0), 0, 1);
-    app.stage.draw(ctx, { t: now / 1000, beat: Math.max(0, beat), intensity, dt, scene: ['carpet', 'party', 'spot', 'finale'][Math.max(0, this.sectionIdx)], gate: true, busy: this.N >= 3, fwOverlay: true });
+    app.stage.draw(ctx, { t: now / 1000, beat: Math.max(0, beat), intensity, dt, scene: ['carpet', 'party', 'spot', 'finale'][Math.max(0, this.sectionIdx)], gate: true, busy: this.N >= 3, fwOverlay: true, still: !app.settings.stageMotion });
 
     const ph = beat - Math.floor(beat);
     const pulse = Math.pow(1 - Math.max(0, ph), 4);

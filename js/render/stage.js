@@ -44,7 +44,8 @@ export class Stage {
     this.snow = new Snow(280);
     this.mood = null; this.moodUntil = 0; // 무대 캐릭터 표정 (콤보·미션에 반응)
     this.quality = 'high';   // 'high' | 'medium' | 'low' (느린 컴퓨터에서 자동으로 낮춤)
-    this.lightRes = 0.5;     // 조명 버퍼 해상도 (화면 대비). 1 이면 버퍼 없이 화면에 직접
+    this.lightRes = 0.5;
+    this.decor = false;      // 무대 장식(떨어지는 눈·꽃가루·폭죽·밴드 캐릭터·쥐 댄서·관객). false 면 모두 그리지 않음 (설정 stageDecor)     // 조명 버퍼 해상도 (화면 대비). 1 이면 버퍼 없이 화면에 직접
     this.particles = [];
     this.flash = 0;
     this.cheer = 0;
@@ -111,19 +112,35 @@ export class Stage {
   }
 
   burst(x, y, n = 30, colors = FESTIVE, speed = 9, shape = 'flake') {
+    if (!this.decor) return; // 장식 끔: 터지는 효과(눈꽃·반짝이 점) 없음
     for (let i = 0; i < n && this.particles.length < 480; i++) {
       const a = Math.random() * TAU, v = speed * (0.3 + Math.random());
       this.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 3, life: 1, c: colors[i % colors.length], s: 6 + Math.random() * 9, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 0.3, shape: shape === 'mix' ? (i % 2 ? 'flake' : 'conf') : shape });
     }
   }
   confettiRain(n = 80) {
+    if (this._stillMode || !this.decor) return; // 정지 모드·장식 끔: 화면 전체에 쏟아지는 꽃가루(눈처럼 보임) 생략
     for (let i = 0; i < n && this.particles.length < 480; i++) this.particles.push({ x: Math.random() * W, y: -20 - Math.random() * 300, vx: (Math.random() - 0.5) * 2, vy: 2 + Math.random() * 3, life: 1.8, c: FESTIVE[i % FESTIVE.length], s: 8 + Math.random() * 10, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 0.2, rain: true, shape: i % 3 ? 'conf' : 'flake' });
   }
   /** 불꽃 한 발 (x, 터지는 높이) */
-  firework(x, y) { this.fx.fw.launch(x, y); }
+  firework(x, y) { if (this.decor) this.fx.fw.launch(x, y); }
 
   _drawScene(ctx, name, o, alpha) {
     if (alpha <= 0) return;
+    if (!this.decor) {
+      // 장식 끔: 무대 장면(배경·스포트라이트·창문 불빛·외벽 눈꽃·빛 안개·보케)을 멈춘 모습 한 장으로 그려 두고 붙인다.
+      // 매 프레임 그리기가 화면 1장 붙이기로 줄어든다. 저장할 때는 조명도 원래 해상도로 그려 더 선명하다.
+      const layer = this._stillLayer(ctx, `scene:${name}:${this.quality}`, (L) => {
+        const res = this.lightRes; this.lightRes = 1;
+        try { this._paintScene(L, name, { ...o, t: 0, beat: 0.35, intensity: 0.5, cheer: 0 }, 1); } finally { this.lightRes = res; }
+      });
+      ctx.save(); ctx.globalAlpha = alpha; ctx.drawImage(layer, 0, 0, W, H); ctx.restore();
+      return;
+    }
+    this._paintScene(ctx, name, o, alpha);
+  }
+
+  _paintScene(ctx, name, o, alpha) {
     const fx = this.fx;
     ctx.save(); ctx.globalAlpha = alpha;
     ctx.drawImage(this.bgs[name], 0, 0);
@@ -174,24 +191,15 @@ export class Stage {
     }
     if (L !== ctx) { ctx.globalAlpha = 1; ctx.drawImage(L.canvas, 0, 0, W, H); }
     ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = alpha;
+    // 정지 모드(플레이 중 기본): 쥐 댄서·무대 캐릭터를 정지 자세로 한 번만 그려 둔 그림을 붙인다 (매 프레임 수십 번 그리기 → 1번)
+    const chars = this.decor && o.showBand !== false; // 장식을 끄면 무대 캐릭터·쥐 댄서 없음
+    const stillBand = chars && o.still && hdReady();
+    if (stillBand) {
+      const layer = this._stillLayer(ctx, 'band:' + name + ':' + (low && o.busy ? 1 : 0), (L) => this._drawBandLayer(L, name, { ...o, beat: 0, intensity: 0.5, cheer: 0 }, low, true));
+      ctx.globalAlpha = alpha; ctx.drawImage(layer, 0, 0, W, H);
+    }
     // 작은 쥐 댄서 (무대 가장자리·카펫)
-    if (hdReady() && o.showBand !== false) {
-      for (const [x, y, s, v] of MICE[name]) {
-        const ph = (beat + v * 0.25) % 1, hop = Math.abs(Math.sin(ph * Math.PI)) * 10 * s;
-        const img = mouseDancer(v, Math.floor(beat + v) % 2);
-        if (img) ctx.drawImage(img, x - 40 * s, y - 120 * s - hop, 80 * s, 124 * s);
-      }
-    }
-    // 무대 위 캐릭터
-    if (o.showBand !== false && !(low && o.busy)) {
-      const cheer = Math.max(o.cheer || 0, this.cheer);
-      for (const [key, x, y, sc, style] of BANDS[name]) {
-        const pose = dancePose(style, beat, intensity, cheer, x * 0.01);
-        // 표정: 분위기(콤보·미션) > 환호 > 노래/춤 기본
-        pose.expr = this._moodNow() || (cheer > 0.3 ? 'joy' : style === 'sing' ? (Math.floor(beat) % 8 === 7 ? 'happy' : 'sing') : intensity > 0.6 ? 'happy' : 'normal');
-        if (!(hdReady() && drawHD(ctx, key, pose, x, y, sc, t))) drawCritter(ctx, CAST[key], pose, x, y, sc, t);
-      }
-    }
+    if (chars && !stillBand) this._drawBandLayer(ctx, name, o, low, false);
     // 분홍·보라 빛 안개 + 초점 밖 전구
     if (!low) {
       ctx.globalCompositeOperation = 'screen';
@@ -222,7 +230,45 @@ export class Stage {
     return L;
   }
 
-  /** o: { t, beat, intensity 0~1, dt, showBand, cheer, scene, gate, fireworks } */
+  /** 쥐 댄서 + 무대 캐릭터 (still: 정지 자세·기본 표정) */
+  _drawBandLayer(ctx, name, o, low, still) {
+    const { t, beat, intensity } = o;
+    if (hdReady() && o.showBand !== false) {
+      for (const [x, y, s, v] of MICE[name]) {
+        const ph = (beat + v * 0.25) % 1, hop = still ? 0 : Math.abs(Math.sin(ph * Math.PI)) * 10 * s;
+        const img = mouseDancer(v, still ? 0 : Math.floor(beat + v) % 2);
+        if (img) ctx.drawImage(img, x - 40 * s, y - 120 * s - hop, 80 * s, 124 * s);
+      }
+    }
+    if (o.showBand !== false && !(low && o.busy)) {
+      const cheer = still ? 0 : Math.max(o.cheer || 0, this.cheer);
+      for (const [key, x, y, sc, style] of BANDS[name]) {
+        const pose = dancePose(style, beat, intensity, cheer, x * 0.01);
+        // 표정: 분위기(콤보·미션) > 환호 > 노래/춤 기본
+        pose.expr = still ? 'happy' : this._moodNow() || (cheer > 0.3 ? 'joy' : style === 'sing' ? (Math.floor(beat) % 8 === 7 ? 'happy' : 'sing') : intensity > 0.6 ? 'happy' : 'normal');
+        if (!(hdReady() && drawHD(ctx, key, pose, x, y, sc, still ? 0 : t))) drawCritter(ctx, CAST[key], pose, x, y, sc, still ? 0 : t);
+      }
+    }
+  }
+
+  /** 정지 그림 캐시: 화면 배율에 맞춘 투명 캔버스에 한 번 그려 두고 재사용 (배율·장면이 바뀌면 다시) */
+  _stillLayer(ctx, key, paint) {
+    const k = Math.abs(ctx.getTransform().a) || 1;
+    const bw = Math.ceil(W * k), bh = Math.ceil(H * k);
+    const cache = (this._still ||= new Map());
+    const id = key + '@' + bw + 'x' + bh;
+    let c = cache.get(id);
+    if (!c) {
+      if (cache.size > 6) cache.clear(); // 화면 크기 그림이라 메모리를 아끼려고 최대 6장
+      c = document.createElement('canvas'); c.width = bw; c.height = bh;
+      const L = c.getContext('2d'); L.setTransform(k, 0, 0, k, 0, 0);
+      paint(L);
+      cache.set(id, c);
+    }
+    return c;
+  }
+
+  /** o: { t, beat, intensity 0~1, dt, showBand, cheer, scene, gate, fireworks, still } */
   draw(ctx, o) {
     const t0 = performance.now();
     this._draw(ctx, o);
@@ -230,6 +276,7 @@ export class Stage {
   }
 
   _draw(ctx, o) {
+    this._stillMode = !!o.still;
     const { t = 0, beat = 0, intensity = 0.3, dt = 1 / 60 } = o;
     const want = ALIAS[o.scene] || o.scene;
     if (want && want !== this.scene) this.setScene(want, !!o.gate);
@@ -237,7 +284,7 @@ export class Stage {
     this.trans = Math.min(1, this.trans + dt / D);
     // 불꽃놀이: 피날레에서 박자에 맞춰 (타이틀은 가끔)
     const fw = o.fireworks === undefined ? true : o.fireworks;
-    if (this.scene === 'finale' && fw) {
+    if (this.scene === 'finale' && fw && this.decor) {
       const every = fw === 'gentle' ? 4 : intensity > 0.75 ? 1 : 2;
       const bi = Math.floor(beat);
       if (bi !== this._lastFw && bi % every === 0) {
@@ -263,17 +310,21 @@ export class Stage {
     this.fwOverlay = !!o.fwOverlay;
     // 카메라 플래시: 레드카펫에서는 기자들이 쉴 새 없이, 그 외에는 관객석에서 가끔
     const bi = Math.floor(beat * 2);
-    if (bi !== this._lastPop) {
+    if (bi !== this._lastPop && this.decor) {   // 장식 끔: 카메라 플래시 없음
       this._lastPop = bi;
       if (this.scene === 'carpet' && o.showBand !== false) { if (Math.random() < 0.7) this.fx.pop(1, [40, 380, 360, 560]); if (Math.random() < 0.7) this.fx.pop(1, [1560, 380, 1900, 560]); }
       if (Math.random() < 0.25 + intensity * 0.35) this.fx.pop(1);
     }
     // 관객 (무대를 바라보는 뒷모습, 박자에 맞춰 손을 흔들고 뛴다)
-    if (this._crowdNext < this.crowd.length) this._buildCrowdStep();
-    this._drawCrowd(ctx, beat, intensity);
-    this.fx.drawFlashes(ctx, dt);
+    if (this.decor && this._crowdNext < this.crowd.length) this._buildCrowdStep();
+    if (!this.decor) { /* 장식 끔: 관객 없음 */ }
+    else if (o.still && this._crowdNext >= this.crowd.length) {
+      ctx.drawImage(this._stillLayer(ctx, 'crowd', (L) => this._drawCrowd(L, 0, 0)), 0, 0, W, H);
+    } else this._drawCrowd(ctx, beat, intensity);
+    if (this.decor) this.fx.drawFlashes(ctx, dt);
     // 눈 (열기가 오를수록 더 많이)
-    this.snow.draw(ctx, dt, (0.22 + intensity * 0.4) * (this.quality === 'low' ? 0.5 : this.quality === 'medium' ? 0.75 : 1), Math.sin(t * 0.2) * 0.5);
+    if (!o.still && this.decor) this.snow.draw(ctx, dt, (0.22 + intensity * 0.4) * (this.quality === 'low' ? 0.5 : this.quality === 'medium' ? 0.75 : 1), Math.sin(t * 0.2) * 0.5);
+    if (!this.decor) this.flash = 0;          // 장식 끔: 화면 전체 번쩍임 없음
     if (this.flash > 0.01) { ctx.fillStyle = `rgba(255,225,245,${this.flash * 0.28})`; ctx.fillRect(0, 0, W, H); this.flash *= Math.pow(0.02, dt); }
     this.cheer *= Math.pow(0.4, dt);
   }

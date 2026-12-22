@@ -6,7 +6,7 @@ export const ACTIONS = ['L-UP', 'R-UP', 'L-OUT', 'R-OUT', 'L-KNEE', 'R-KNEE'];
 export const CONFIG = {
   ui: {
     title: 'Zootopia Festival',
-    subtitle: '100주년 겨울 축제 · 몸으로 즐기는 협동 리듬게임',
+    subtitle: '',               // 타이틀 로고 아래 문구 (비우면 표시 안 함). 예전: '100주년 겨울 축제 · 몸으로 즐기는 협동 리듬게임'
     startHoldSec: 1.5,   // 타이틀에서 양손 들고 유지 → 시작
     readyHoldSec: 1.0,   // 준비 화면에서 양손 들고 유지 → 준비 완료
     readyWaitSec: 10,    // 첫 준비 완료 후, 다른 사람을 기다리는 최대 시간
@@ -21,6 +21,8 @@ export const CONFIG = {
     localLibPath: 'vendor/mediapipe/vision_bundle.mjs',
     localWasmPath: 'vendor/mediapipe/wasm',
     localWorkerLibPath: 'vendor/mediapipe/vision_bundle.js', // Worker 용 IIFE 번들 (@mediapipe/tasks-vision 1.2.3 공식 배포본)
+    soloLayout: true,            // 혼자(1명)일 때 화면을 나누지 않고 전체 화면을 한 번에 검출 (2구역 경계에 서서 몸이 잘리는 문제 방지)
+    soloModel: 'full',           // 혼자용 검출에 쓸 모델 (Lite 2구역 2회 대신 Full 1회라 부담 비슷)
     useWorker: true,             // 자세 인식을 별도 스레드(Worker)에서 실행 (실패 시 자동으로 메인 스레드). 주소에 ?worker=0 이면 끔
     remoteLibPath: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/vision_bundle.mjs',
     remoteWasmPath: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/wasm',

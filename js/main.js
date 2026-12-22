@@ -105,6 +105,7 @@ class App {
     if (!ok) { this.visionState = 'error'; this.visionMsg = this.camera.error; return; }
     this.hub.setAspect(this.camera.aspect);
     try {
+      CONFIG.vision.soloLayout = this.settings.soloLayout !== false;
       await this.pose.init({ model: this.settings.model, strategy: this.settings.detectStrategy, onProgress: (m) => { this.visionMsg = m; } });
       this.pose.start(this.camera.video, (r) => this.hub.onPose(r));
       this.visionState = 'ready';
@@ -121,6 +122,7 @@ class App {
     this.pose.stop();
     this.visionState = 'loading';
     try {
+      CONFIG.vision.soloLayout = this.settings.soloLayout !== false;
       await this.pose.init({ model: this.settings.model, strategy: this.settings.detectStrategy, onProgress: (m) => { this.visionMsg = m; } });
       this.hub.tracker.reset();
       this.pose.start(this.camera.video, (r) => this.hub.onPose(r));
@@ -135,7 +137,7 @@ class App {
     saveSettings(this.settings);
     if (k === 'musicVolume' || k === 'sfxVolume') this.audio?.setVolumes(this.settings.musicVolume, this.settings.sfxVolume);
     if (k === 'sensitivity') this.hub.setSensitivity(v);
-    if (k === 'model' || k === 'detectStrategy') this.reloadModel();
+    if (k === 'model' || k === 'detectStrategy' || k === 'soloLayout') this.reloadModel();
     if (k === 'graphics') this._initGfx(true);
   }
   resetSettings() { for (const k of Object.keys(DEFAULT_SETTINGS)) this.setSetting(k, DEFAULT_SETTINGS[k]); }
@@ -199,6 +201,13 @@ class App {
     this._fpsT.push(now); while (this._fpsT.length && now - this._fpsT[0] > 1000) this._fpsT.shift();
     this.fps = this._fpsT.length;
     this.perf.frame(now);
+    this.stage.decor = !!this.settings.stageDecor;
+    // 인식 방식: 혼자면 전체 화면, 여럿이면 구역별 (플레이 중에는 참가 인원으로 고정)
+    if (this.pose.hasSolo) {
+      const conf = this.hub.tracker.tracks.filter((t) => t.confirmed).length;
+      const N = this.sceneName === 'play' ? this.scene?.N : 0;
+      this.pose.updateLayout(conf, N ? (N === 1 ? 'solo' : 'strips') : null);
+    }
     this.perf.tick(now, { scene: this.sceneName, ...this._perfMeta() });
     this.conductor?.tick();
     this._autoQuality(dt);
@@ -308,7 +317,7 @@ class App {
       const st = this.pose.stats, conf = this.hub.tracker.tracks.filter((t) => t.confirmed).length;
       const lines = [
         `render ${this.fps}fps (gfx ${this.stage.quality}${this.gfxLevel != null ? ' L' + this.gfxLevel : ''} x${this.view.dpr}) | pose ${st.fps}fps ${st.inferMs.toFixed(1)}ms | poses ${st.poses} | tracks ${conf} | mode ${this.hub.mode}`,
-        `delegate ${this.pose.delegate} ${this.pose.threaded ? 'worker' : 'main'}${this.pose.workerError ? '(' + this.pose.workerError.slice(0, 40) + ')' : ''} model ${this.pose.modelName} ${this.pose.strategy} drop ${this.pose.stats.dropped || 0} | audio outLat ${((this.audio?.ctx.outputLatency || 0) * 1000).toFixed(0)}ms base ${((this.audio?.ctx.baseLatency || 0) * 1000).toFixed(0)}ms | latencyComp ${this.settings.latencyMs}ms`,
+        `delegate ${this.pose.delegate} ${this.pose.threaded ? 'worker' : 'main'}${this.pose.workerError ? '(' + this.pose.workerError.slice(0, 40) + ')' : ''} model ${this.pose.modelName} ${this.pose.strategy}${this.pose.hasSolo ? '/' + this.pose.layout + (this.pose.layout === 'solo' ? '(' + this.pose.soloModelName + ')' : '') : ''} drop ${this.pose.stats.dropped || 0} | audio outLat ${((this.audio?.ctx.outputLatency || 0) * 1000).toFixed(0)}ms base ${((this.audio?.ctx.baseLatency || 0) * 1000).toFixed(0)}ms | latencyComp ${this.settings.latencyMs}ms`,
         ...this.hub.slots.filter((s) => s.trackId !== null).map((s) => `P${s.i + 1} track ${s.trackId} ${s.status} [${s.active.join(' ')}] knee ${s.rec?.kneeDebug ? `${(s.rec.kneeDebug.rL ?? 0).toFixed(2)}/${(s.rec.kneeDebug.rR ?? 0).toFixed(2)}` : '-'}`),
       ];
       lines.push(this.perf.line());

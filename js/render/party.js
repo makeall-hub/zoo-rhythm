@@ -124,10 +124,7 @@ function drawHall(ctx, cx, by, s, mode = 'full') {
   // 정문 (무대 역광이 새어 나오는 큰 아치)
   ctx.save(); ctx.filter = 'blur(16px)'; ctx.fillStyle = 'rgba(255,200,240,0.9)'; archPath(ctx, 0, -150, 240, 160); ctx.fill(); ctx.restore();
   archPath(ctx, 0, -146, 200, 146); ctx.fillStyle = lin(ctx, -146, 0, [[0, '#ffffff'], [1, '#ffc2ec']]); ctx.fill();
-  // 100주년 메달
-  ctx.fillStyle = lin(ctx, -320, -240, [[0, '#ffe9a8'], [1, '#c98a2a']]); ctx.beginPath(); ctx.arc(0, -250, 34, 0, TAU); ctx.fill();
-  ctx.strokeStyle = '#fff3c8'; ctx.lineWidth = 3; ctx.stroke();
-  ctx.fillStyle = '#5a1f6e'; ctx.font = `700 30px ${LOGO_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('100', 0, -248);
+  // (100주년 메달은 2026-12-22 요청으로 제거)
   // 날개 사이 세로 현수막
   for (const x of [-420, -590, 420, 590]) {
     ctx.fillStyle = lin(ctx, -400, -120, [[0, '#ff4fae'], [1, '#c2186e']]);

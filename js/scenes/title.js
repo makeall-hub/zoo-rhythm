@@ -38,7 +38,7 @@ export class TitleScene {
     app.stage.draw(ctx, { t, beat, intensity: 0.5, dt, scene: 'finale', fireworks: 'gentle' });
     // 로고
     drawLogo(ctx, W / 2, 230, 0.92, t);
-    subtitle(ctx, CONFIG.ui.subtitle, W / 2, 360, 34);
+    if (CONFIG.ui.subtitle) subtitle(ctx, CONFIG.ui.subtitle, W / 2, 360, 34);
 
     // 시작 안내 (서리 유리 패널)
     frostPanel(ctx, 540, 770, 840, 190, { r: 34 });

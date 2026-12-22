@@ -7,7 +7,8 @@
   "scripts": {
     "start": "node server.cjs",
     "test": "node tests/test-vision.mjs && node tests/test-game.mjs",
-    "build": "node tools/build-single.mjs",
+    "build": "node tools/build-single.mjs --models=lite,full",
+    "build:lite": "node tools/build-single.mjs",
     "build:full": "node tools/build-single.mjs --models=lite,full"
   },
   "devDependencies": {

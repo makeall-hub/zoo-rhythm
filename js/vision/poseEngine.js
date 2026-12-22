@@ -30,6 +30,17 @@ export const STRATEGIES = {
   ],
 };
 
+// 혼자(1명)일 때 쓰는 전체 화면 검출기. 2구역 방식은 화면 가운데(구역 경계)에 선 사람의 몸·팔이 잘리고
+// 프레임마다 다른 구역 결과가 번갈아 쓰여 인식이 흔들리므로, 1명일 때는 화면 전체를 정확한 모델로 한 번 검출한다
+// (Lite 2구역 2회 대신 Full 전체 1회라 부담은 비슷).
+const SOLO_STRIP = { x0: 0, x1: 1, core: [0, 1], numPoses: 4, solo: true };
+
+/** 검출 전략의 구역 목록 (+ 여러 구역이면 혼자용 전체 화면 검출기 추가) */
+export function stripsFor(strategy) {
+  const base = STRATEGIES[strategy] || STRATEGIES.strips2;
+  return base.length > 1 && CONFIG.vision.soloLayout !== false ? [...base, SOLO_STRIP] : base;
+}
+
 function torsoCenterX(lm) {
   let s = 0, n = 0;
   for (const i of [11, 12, 23, 24]) if (lm[i]) { s += lm[i].x; n++; }
@@ -49,6 +60,8 @@ export class PoseEngine {
     this._lastTs = 0;
     this._fpsWin = [];
     this.lib = null;
+    this.layout = 'strips';   // 'solo'(전체 화면 1회) | 'strips'(구역별) — updateLayout() 으로 결정
+    this._layoutFrame = 0;
     this.threaded = false;    // true: Worker 에서 추론 중
     this.worker = null;
     this.workerError = null;  // Worker 를 못 쓴 이유 (디버그 표시용)
@@ -80,7 +93,7 @@ export class PoseEngine {
     };
   }
 
-  async _initWorker(buf, strips, onProgress) {
+  async _initWorker(buf, soloBuf, strips, onProgress) {
     this._killWorker();
     const src = this._workerSources();
     onProgress?.('인식 엔진 초기화 중 (Worker)…');
@@ -95,7 +108,7 @@ export class PoseEngine {
       w.onerror = (e) => { clearTimeout(timer); e.preventDefault?.(); reject(new Error(e.message || 'Worker 오류')); };
       w.postMessage({
         type: 'init', libUrl: src.libUrl, wasmLoaderPath: src.wasmLoaderPath, wasmBinaryPath: src.wasmBinaryPath, loaderData: src.loaderData, wasmData: src.wasmData,
-        model: buf.slice().buffer, delegate: 'GPU', strips: strips.map((s) => ({ ...s })),
+        model: buf.slice().buffer, soloModel: soloBuf !== buf ? soloBuf.slice().buffer : null, delegate: 'GPU', strips: strips.map((s) => ({ ...s })),
         conf: { minPoseDetectionConfidence: V.minPoseDetectionConfidence, minPosePresenceConfidence: V.minPosePresenceConfidence, minTrackingConfidence: V.minTrackingConfidence },
       }, [src.loaderData, src.wasmData].filter(Boolean));
     }).catch((e) => { try { w.terminate(); } catch (_) {} throw e; });
@@ -159,14 +172,21 @@ export class PoseEngine {
     }
     const buf = await this._modelBuffer(model, onProgress);
     const V = CONFIG.vision;
-    const strips = STRATEGIES[strategy] || STRATEGIES.strips2;
+    const strips = stripsFor(strategy);
+    const soloModel = CONFIG.vision.soloModel || model;
+    let soloBuf = buf;
+    if (strips.some((s) => s.solo) && soloModel !== model) {
+      try { soloBuf = await this._modelBuffer(soloModel, onProgress); } catch (e) { console.warn('[PoseEngine] 혼자용 모델 실패 → 같은 모델 사용', e); }
+    }
+    this.soloModelName = strips.some((s) => s.solo) ? (soloBuf === buf ? model : soloModel) : null;
+    this.layout = strips.some((s) => s.solo) ? 'solo' : 'strips';
     this._initOpts = { model, delegate, strategy, onProgress };
     this.stats.inferMs = 0; this._nInfer = 0; this._inferHist = [];
     // 1순위: Worker (GPU). 실패하면 아래 메인 스레드 방식으로 진행
     if (delegate === 'GPU' && !_noWorker && this._workerAvailable()) {
       try {
         for (const it of this.instances) { try { it.lm?.close(); } catch (_) {} }
-        await this._initWorker(buf, strips, onProgress);
+        await this._initWorker(buf, soloBuf, strips, onProgress);
         this.instances = strips.map((strip) => ({ lm: null, strip, canvas: null }));
         this.landmarker = { worker: true };
         this.threaded = true; this.workerError = null;
@@ -180,8 +200,8 @@ export class PoseEngine {
     } else {
       this._killWorker();
     }
-    const make = (dlg, numPoses) => this.lib.PoseLandmarker.createFromOptions(this.vision, {
-      baseOptions: { modelAssetBuffer: buf, delegate: dlg },
+    const make = (dlg, numPoses, b = buf) => this.lib.PoseLandmarker.createFromOptions(this.vision, {
+      baseOptions: { modelAssetBuffer: b, delegate: dlg },
       runningMode: 'VIDEO',
       numPoses,
       minPoseDetectionConfidence: V.minPoseDetectionConfidence,
@@ -196,14 +216,15 @@ export class PoseEngine {
     let dlg = delegate;
     for (const strip of strips) {
       let lm;
-      try { lm = await make(dlg, strip.numPoses); }
+      const b = strip.solo ? soloBuf : buf;
+      try { lm = await make(dlg, strip.numPoses, b); }
       catch (e) {
         if (dlg === 'CPU') throw e;
         console.warn('[PoseEngine] GPU 초기화 실패 → CPU', e);
         dlg = 'CPU';
-        lm = await make(dlg, strip.numPoses);
+        lm = await make(dlg, strip.numPoses, b);
       }
-      const canvas = strips.length > 1 ? document.createElement('canvas') : null;
+      const canvas = strips.length > 1 && !strip.solo ? document.createElement('canvas') : null;
       this.instances.push({ lm, strip, canvas });
     }
     this.landmarker = this.instances[0].lm;
@@ -214,13 +235,16 @@ export class PoseEngine {
   }
 
   /** 한 프레임 추론 → 전체 화면 기준 정규화 좌표의 포즈 목록 */
-  detect(source, tMs) {
+  detect(source, tMs, layout = 'strips') {
     const ts = Math.max(this._lastTs + 1, Math.round(tMs ?? performance.now()));
     this._lastTs = ts;
-    if (this.instances.length === 1) return { landmarks: this.instances[0].lm.detectForVideo(source, ts).landmarks };
+    const solo = this.instances.find((i) => i.strip.solo);
+    if (solo && layout === 'solo') return { landmarks: solo.lm.detectForVideo(source, ts).landmarks };
+    const list = this.instances.filter((i) => !i.strip.solo);
+    if (list.length === 1) return { landmarks: list[0].lm.detectForVideo(source, ts).landmarks };
     const sw = source.videoWidth || source.width, sh = source.videoHeight || source.height;
     const out = [];
-    for (const it of this.instances) {
+    for (const it of list) {
       const { x0, x1, core } = it.strip;
       const srcW = (x1 - x0) * sw;
       const scale = Math.min(1, 720 / sh);
@@ -235,6 +259,30 @@ export class PoseEngine {
       }
     }
     return { landmarks: out };
+  }
+
+  get hasSolo() { return this.instances.some((i) => i.strip.solo); }
+
+  /**
+   * 검출 방식 결정 (매 렌더 프레임 호출)
+   * @param count 지금 확인된 사람 수
+   * @param forced 'solo' | 'strips' | null  (플레이 중에는 참가 인원으로 고정)
+   */
+  updateLayout(count, forced = null) {
+    if (!this.hasSolo) { this.layout = 'strips'; return; }
+    if (forced) { this.layout = forced; this._layoutForced = true; return; }
+    this._layoutForced = false;
+    const now = performance.now();
+    if (count >= 2) { this.layout = 'strips'; this._multiAt = now; }
+    else if (this.layout === 'strips' && now - (this._multiAt || 0) > 1500) this.layout = 'solo';
+  }
+
+  /** 이번 카메라 프레임에 쓸 방식. 혼자 모드(대기 화면)에서도 12프레임마다 한 번은 구역 검출로 새로 들어온 작은 사람을 찾는다 */
+  _frameLayout() {
+    if (!this.hasSolo) return 'strips';
+    this._layoutFrame++;
+    if (this.layout === 'solo' && !this._layoutForced && this._layoutFrame % 12 === 0) return 'strips';
+    return this.layout;
   }
 
   start(video, onResult) {
@@ -303,7 +351,7 @@ export class PoseEngine {
         if (typeof VideoFrame !== 'undefined') { try { frame = new VideoFrame(video, { timestamp: Math.round(perfNow * 1000) }); } catch (_) { frame = null; } }
         if (!frame) frame = await createImageBitmap(video);
         if (!this.running || gen !== this._gen) { frame.close(); inflight = null; return; }
-        w.postMessage({ type: 'frame', id, frame, ts }, [frame]);
+        w.postMessage({ type: 'frame', id, frame, ts, layout: this._frameLayout() }, [frame]);
       } catch (e) {
         inflight = null;
         console.warn('[PoseEngine] 프레임 전달 실패', e);
@@ -356,7 +404,7 @@ export class PoseEngine {
       const t0 = performance.now();
       let res;
       try {
-        res = this.detect(video, perfNow);
+        res = this.detect(video, perfNow, this._frameLayout());
       } catch (e) {
         console.error('[PoseEngine] 추론 오류', e);
         onResult({ poses: [], tMs: capT, error: e });

@@ -18,6 +18,9 @@ export const DEFAULT_SETTINGS = {
   coopUnison: 0.3,
   coopRole: 0.3,
   showDebug: false,
+  stageDecor: false,       // 무대 장식: 떨어지는 눈·꽃가루·폭죽·무대 캐릭터·관객 (끄면 모든 화면에서 없음, 가벼움)
+  stageMotion: false,      // 플레이 중 무대 움직임(눈 파티클·캐릭터·관객 춤). 끄면 정지 그림 한 장으로 그려 가볍다
+  soloLayout: true,        // 혼자 플레이 시 전체 화면으로 인식 (poseEngine.js)
   graphics: 'auto',        // auto(느리면 자동으로 낮춤) | high | medium | low
   gfxAutoLevel: 0,         // 자동 모드에서 마지막으로 찾은 단계 (main.js GFX_LEVELS)
   musicMode: 'music',      // music(합성 음악/음원) | metronome(박자 테스트 모드)

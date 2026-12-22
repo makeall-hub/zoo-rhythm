@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head><meta charset="utf-8"><title>혼자 플레이 인식 비교 (2구역 vs 전체 화면)</title></head>
+<body style="background:#222;color:#eee;font-family:monospace">
+<p>화면 가운데(2구역 경계)에 1명이 서서 팔을 움직이는 프레임을 검출 방식별로 넣어 검출률을 비교합니다 (node server.cjs 후 열기).</p>
+<canvas id="c" width="1280" height="720"></canvas>
+<pre id="out">실행 중…</pre>
+<script type="module">
+import { PoseEngine } from '../js/vision/poseEngine.js';
+import { drawCritter, CAST } from '../js/render/rig.js';
+import { CONFIG } from '../js/config.js';
+
+const q = new URLSearchParams(location.search);
+const S = +(q.get('scale') || 2.6), X = +(q.get('x') || 640), N = +(q.get('n') || 40);
+const c = document.getElementById('c'), x = c.getContext('2d');
+const out = document.getElementById('out');
+const log = (s) => { out.textContent += '\n' + s; };
+function frame(i) {
+  x.fillStyle = '#d8dde4'; x.fillRect(0, 0, 1280, 720);
+  const a = 0.6 + Math.sin(i * 0.35) * 0.9; // 팔을 위·옆으로 크게 움직임
+  const pose = { arms: { L: { a1: a, a2: 0.2 }, R: { a1: 1.5 - a, a2: 0.2 } }, legs: { L: (i % 8) / 16, R: 0 }, bob: 0, expr: 'normal' };
+  drawCritter(x, CAST.otter, pose, X + Math.sin(i * 0.2) * 30, 700, S, i / 30);
+}
+async function run(label, opts, layout) {
+  const e = new PoseEngine();
+  const save = CONFIG.vision.soloModel;
+  if (opts.soloModel) CONFIG.vision.soloModel = opts.soloModel;
+  await e.init({ model: 'lite', strategy: 'strips2', _noWorker: true });
+  CONFIG.vision.soloModel = save;
+  let hit = 0, wrist = 0;
+  for (let i = 0; i < N; i++) {
+    frame(i);
+    const L = e.detect(c, 1000 + i * 33, layout).landmarks;
+    if (L.length === 1) hit++;
+    if (L.length >= 1 && L[0][15].visibility > 0.5 && L[0][16].visibility > 0.5) wrist++;
+  }
+  log(`${label.padEnd(28)} 1명 검출 ${hit}/${N} (${Math.round(hit / N * 100)}%) · 양손목 보임 ${wrist}/${N}`);
+  return hit;
+}
+log(`인물 크기 ${S} · 위치 x=${X}/1280`);
+const r = {};
+r.strips = await run('기존: 2구역 (Lite ×2)', {}, 'strips');
+r.soloLite = await run('새 방식: 전체 화면 Lite', { soloModel: 'lite' }, 'solo');
+r.soloFull = await run('새 방식: 전체 화면 Full', { soloModel: 'full' }, 'solo');
+window.__result = r;
+</script>
+</body>
+</html>

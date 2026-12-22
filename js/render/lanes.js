@@ -8,6 +8,44 @@ import { actionIcon, posePicto, drawSkeletonFit } from './icons.js';
 import { rrect, text, hexA, FONT, frostPanel } from './draw.js';
 import { drawCritter, CAST, MASCOTS, poseFromActions } from './rig.js';
 import { drawHD, hdReady } from './hd/cast.js';
+import { CAT_PNG, CAT_W, CAT_H } from './catSprite.js';
+
+// 플레이어 캐릭터: 고양이 그림 한 장 (브라우저에 한 번만 불러 둠)
+const catImg = typeof Image !== 'undefined' ? Object.assign(new Image(), { src: CAT_PNG }) : null;
+
+/**
+ * 고양이 플레이어 캐릭터. 그림은 한 장이므로 동작은 몸 전체의 움직임으로 보여 준다.
+ *  - 박자: 살짝 통통 / 팔 올리기(UP): 깡충 + 그쪽 앞발 (그림은 오른쪽 앞발을 든 모습, 왼쪽 동작이면 좌우 반전)
+ *  - 팔 뻗기(OUT): 그쪽으로 기울기 / 무릎(KNEE): 꾹 웅크리기 / 환호(cheer): 더 크게 뜀
+ */
+function drawCatAvatar(ctx, cx, footY, active, beat, cheer, color, h = 118) {
+  if (!catImg || !catImg.complete || !catImg.naturalWidth) return false;
+  const has = (a) => active.has(a);
+  const up = (has('L-UP') ? 1 : 0) + (has('R-UP') ? 1 : 0);
+  const left = has('L-UP') || has('L-OUT') || has('L-KNEE');
+  const right = has('R-UP') || has('R-OUT') || has('R-KNEE');
+  const flip = left && !right;                       // 왼쪽 동작만 → 왼쪽 앞발을 들도록 뒤집기
+  const knee = has('L-KNEE') || has('R-KNEE');
+  const lean = (has('R-OUT') ? 1 : 0) - (has('L-OUT') ? 1 : 0);
+  const ph = beat - Math.floor(beat);
+  const bob = Math.sin(ph * Math.PI) * (4 + cheer * 10);      // 박자 통통
+  const hop = up * 9 + (cheer > 0.3 ? 5 : 0);   // 판정선 노트를 가리지 않을 만큼만
+  const sq = knee ? 0.84 : 1 - Math.max(0, Math.cos(ph * Math.PI * 2)) * 0.03; // 웅크림·착지 눌림
+  const w = h * CAT_W / CAT_H;
+  // 발밑 플레이어 색 빛
+  ctx.save();
+  ctx.globalAlpha = 0.55;
+  ctx.fillStyle = color;
+  ctx.beginPath(); ctx.ellipse(cx, footY + 2, w * 0.42 * (1 - hop / 80), 9, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  ctx.save();
+  ctx.translate(cx, footY - bob - hop);
+  ctx.rotate(lean * 0.22);
+  ctx.scale((1 + (1 - sq) * 0.6) * (flip ? -1 : 1), sq); // 웅크리면 옆으로 살짝 퍼짐
+  ctx.drawImage(catImg, -w / 2, -h, w, h);
+  ctx.restore();
+  return true;
+}
 import { snowflake } from './winter.js';
 import { ACTIONS } from '../game/actions.js';
 
@@ -228,7 +266,10 @@ export function drawLaneLive(ctx, lane, slot, color, aspect, { beat = 0, cheer =
     pose.expr = expr;
     const spin = slot?.turnAt ? (performance.now() - slot.turnAt) / 600 : 1;
     if (spin < 1) { ctx.save(); ctx.translate(lane.cx, 0); ctx.scale(Math.cos(spin * Math.PI * 2) || 0.01, 1); ctx.translate(-lane.cx, 0); pose.expr = 'joy'; }
-    if (!(hdReady() && drawHD(ctx, key, pose, lane.cx, LANE_BOTTOM - 62, 0.62, t))) drawCritter(ctx, CAST[key], pose, lane.cx, LANE_BOTTOM - 64, 0.6, t);
+    // 고양이 그림이 준비되면 고양이, 아니면 예전 동물 캐릭터
+    if (!drawCatAvatar(ctx, lane.cx, LANE_BOTTOM - 64, active, beat, cheer, color)) {
+      if (!(hdReady() && drawHD(ctx, key, pose, lane.cx, LANE_BOTTOM - 62, 0.62, t))) drawCritter(ctx, CAST[key], pose, lane.cx, LANE_BOTTOM - 64, 0.6, t);
+    }
     if (spin < 1) ctx.restore();
   } else if (slot?.lm) {
     drawSkeletonFit(ctx, slot.lm, { x: x + w / 2 - 70, y: JUDGE_Y + 58, w: 140, h: LANE_BOTTOM - JUDGE_Y - 120 }, { color, active: [...active], lw: 5, aspect });

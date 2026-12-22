@@ -20,6 +20,7 @@ function torsoCenterX(lm) {
 }
 
 async function init(m) {
+  // m.soloModel: 혼자용 전체 화면 검출기(strip.solo)에 쓸 모델 (없으면 m.model)
   for (const it of instances) { try { it.lm.close(); } catch (_) {} }
   instances = [];
   if (!self.Vision) importScripts(m.libUrl);
@@ -31,10 +32,11 @@ async function init(m) {
   const binary = m.wasmData ? URL.createObjectURL(new Blob([m.wasmData], { type: 'application/wasm' })) : m.wasmBinaryPath;
   const fileset = { wasmLoaderPath: loader, wasmBinaryPath: binary };
   const buf = new Uint8Array(m.model);
+  const soloBuf = m.soloModel ? new Uint8Array(m.soloModel) : buf;
   const c = m.conf;
   for (const strip of m.strips) {
     const lm = await lib.PoseLandmarker.createFromOptions(fileset, {
-      baseOptions: { modelAssetBuffer: buf, delegate: m.delegate },
+      baseOptions: { modelAssetBuffer: strip.solo ? soloBuf : buf, delegate: m.delegate },
       runningMode: 'VIDEO',
       numPoses: strip.numPoses,
       minPoseDetectionConfidence: c.minPoseDetectionConfidence,
@@ -42,18 +44,21 @@ async function init(m) {
       minTrackingConfidence: c.minTrackingConfidence,
       outputSegmentationMasks: false,
     });
-    const multi = m.strips.length > 1;
+    const multi = m.strips.length > 1 && !strip.solo;
     const canvas = multi ? new OffscreenCanvas(1, 1) : null;
     instances.push({ lm, strip, canvas, ctx: null });
   }
 }
 
-/** poseEngine.js 의 detect 와 같은 계산 (구역별 검출 → 전체 화면 좌표로 변환, 몸 중심 구역만 채택) */
-function detect(source, ts) {
-  if (instances.length === 1) return instances[0].lm.detectForVideo(source, ts).landmarks;
+/** poseEngine.js 의 detect 와 같은 계산 (혼자 모드: 전체 화면 1회 / 구역 모드: 구역별 검출 → 전체 화면 좌표로 변환, 몸 중심 구역만 채택) */
+function detect(source, ts, layout) {
+  const solo = instances.find((i) => i.strip.solo);
+  if (solo && layout === 'solo') return solo.lm.detectForVideo(source, ts).landmarks;
+  const list = instances.filter((i) => !i.strip.solo);
+  if (list.length === 1) return list[0].lm.detectForVideo(source, ts).landmarks;
   const sw = source.displayWidth || source.videoWidth || source.width, sh = source.displayHeight || source.videoHeight || source.height;
   const out = [];
-  for (const it of instances) {
+  for (const it of list) {
     const { x0, x1, core } = it.strip;
     const srcW = (x1 - x0) * sw;
     const scale = Math.min(1, 720 / sh);
@@ -78,7 +83,7 @@ self.onmessage = async (e) => {
   } else if (m.type === 'frame') {
     const t0 = performance.now();
     try {
-      const landmarks = detect(m.frame, m.ts);
+      const landmarks = detect(m.frame, m.ts, m.layout);
       // 랜드마크를 일반 객체로 복사 (구조화 복제 대상)
       const plain = landmarks.map((pose) => pose.map((p) => ({ x: p.x, y: p.y, z: p.z, visibility: p.visibility, presence: p.presence })));
       self.postMessage({ type: 'result', id: m.id, landmarks: plain, inferMs: performance.now() - t0 });
