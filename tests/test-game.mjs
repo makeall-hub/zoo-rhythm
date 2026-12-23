@@ -293,5 +293,24 @@ for (const N of [1, 2, 3, 4]) {
   ok(weak.s.accuracy < simulate(3, 0.97).s.accuracy, '초보봇 < 숙련봇');
 }
 
+// --- 음원과 노트의 박자 맞춤 (음원 파일 곡): 노트 시각 = 음원 파일 시각. 파일 0초를 곡 시간 0초에 재생해야 한다
+if (SONG.audio?.url) {
+  const { FileMusic } = await import('../js/audio/synth.js');
+  // FileMusic.start 가 파일 0초를 startCtx 에 재생하는지 (offsetSec 을 또 당기면 노트가 그만큼 늦게 도착함)
+  let started = null;
+  const fake = { ctx: { currentTime: 10, createGain: () => ({ connect() {}, gain: {} }), createBufferSource: () => ({ connect() {}, start: (when, at = 0) => { started = { when, at }; } }) }, music: {} };
+  new FileMusic(fake, { duration: 200 }, SONG.audio.offsetSec).start(11);
+  ok(started && Math.abs(started.when - 11) < 1e-9 && started.at === 0, `음원 파일 0초가 곡 시간 0초에 재생 (${JSON.stringify(started)})`);
+  // 노트가 음원 박자 격자(8분음표) 위에 오는지: 노트 시각 - 첫 마디 위치 를 박 길이로 나누면 0.5 의 배수
+  const spb = 60 / SONG.tempo[0].bpm, off = SONG.audio.offsetSec || 0;
+  for (const diff of ['easy', 'normal', 'hard']) {
+    const ch = compileChart(SONG, { players: 2, difficulty: diff });
+    const offGrid = ch.events.filter((e) => { const b = (e.t - off) / spb; return Math.abs(b * 2 - Math.round(b * 2)) > 0.01; });
+    ok(offGrid.length === 0, `${diff}: 노트가 모두 음원 박자 격자 위 (어긋난 노트 ${offGrid.length}개)`);
+    const onBeat = ch.events.filter((e) => { const b = (e.t - off) / spb; return Math.abs(b - Math.round(b)) < 0.01; }).length;
+    ok(onBeat / ch.events.length >= 0.9, `${diff}: 정박 노트 비율 ${(onBeat / ch.events.length * 100).toFixed(0)}% ≥ 90%`);
+  }
+}
+
 console.log(`game tests: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

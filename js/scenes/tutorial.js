@@ -1,6 +1,7 @@
 // 튜토리얼: 난이도에 나오는 기본 동작(쉬움 4가지 · 보통/어려움 6가지)을 각자 직접 해 보며 확인 (특히 무릎 들기 연습)
 // 각 동작을 수행하면 해당 아이콘이 바로 켜지고, 한 번 성공하면 ✔ 표시
 import { CONFIG, ACTIONS } from '../config.js';
+import { lobbyBgImg } from '../render/lobbyImg.js';
 import { W } from '../render/stage.js';
 import { text, neonText, rrect, hexA, panelFill } from '../render/draw.js';
 import { actionIcon, posePicto, drawSkeletonFit } from '../render/icons.js';
@@ -51,7 +52,7 @@ export class TutorialScene {
 
   render(ctx, dt, now) {
     const app = this.app;
-    app.stage.draw(ctx, { t: now / 1000, beat: (now / 1000) * 1.6, intensity: 0.35, dt, showBand: false, scene: 'carpet' });
+    app.stage.draw(ctx, { t: now / 1000, beat: (now / 1000) * 1.6, intensity: 0.35, dt, showBand: false, scene: 'carpet', bgImage: lobbyBgImg });
     neonText(ctx, '동작 연습', W / 2, 70, { size: 60, color: '#ffd23e' });
     // 현재 시연 동작 (3초마다 순환)
     const step = this.steps[Math.floor(this.t / 3) % this.steps.length];

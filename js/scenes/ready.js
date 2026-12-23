@@ -1,5 +1,6 @@
 // 플레이어 준비 화면: 카메라 연결 · 참가자 인식 · P 번호 · 신체 위치 · 위치 안내 · 양손 들어 준비 완료
 import { CONFIG } from '../config.js';
+import { lobbyBgImg } from '../render/lobbyImg.js';
 import { W } from '../render/stage.js';
 import { text, neonText, rrect, progressRing, hexA, frostPanel } from '../render/draw.js';
 import { drawSkeleton, posePicto } from '../render/icons.js';
@@ -89,7 +90,7 @@ export class ReadyScene {
 
   render(ctx, dt, now) {
     const app = this.app;
-    app.stage.draw(ctx, { t: now / 1000, beat: (now / 1000) * 1.6, intensity: 0.3, dt, showBand: false, scene: 'carpet' });
+    app.stage.draw(ctx, { t: now / 1000, beat: (now / 1000) * 1.6, intensity: 0.3, dt, showBand: false, scene: 'carpet', bgImage: lobbyBgImg });
     neonText(ctx, '플레이어 준비', W / 2, 80, { size: 64, color: '#3ee8ff' });
     text(ctx, '카메라에 온몸(머리~발끝)이 보이게 서고, 양손을 들어 준비 완료!', W / 2, 126, { size: 28, color: '#fff', stroke: '#14062b' });
 

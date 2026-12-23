@@ -13,7 +13,7 @@ export const CONFIG = {
     resultAutoSec: 25,   // 결과 화면 → 자동으로 처음 화면
   },
   vision: {
-    maxPlayers: 3,                // 한 번에 참여할 수 있는 최대 인원
+    maxPlayers: 2,                // 한 번에 참여할 수 있는 최대 인원
     numPoses: 4,                 // MediaPipe PoseLandmarker 다중 인물 수
     model: 'lite',               // 'lite' | 'full'  (설정에서 변경)
     localModelPath: 'models/pose_landmarker_{m}.task',   // 프로젝트 루트 기준

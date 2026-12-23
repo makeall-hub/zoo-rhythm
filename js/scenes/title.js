@@ -54,7 +54,7 @@ export class TitleScene {
     progressRing(ctx, 660, 870, 76, this.hold / CONFIG.ui.startHoldSec, '#7dff9a', 12);
     text(ctx, '카메라 앞에 서서', 1060, 806, { size: 34, weight: 400, stroke: '#26173d', strokeW: 7 });
     text(ctx, '양손을 머리 위로!', 1060, 858, { size: 54, color: '#ffd23e', weight: 400, stroke: '#26173d', strokeW: 9 });
-    text(ctx, '1~3명이 함께 음악에 맞춰 몸으로 연주해요', 1060, 908, { size: 24, weight: 400, color: '#e1f2ff' });
+    text(ctx, '1~2명이 함께 음악에 맞춰 몸으로 연주해요', 1060, 908, { size: 24, weight: 400, color: '#e1f2ff' });
     const present = app.hub.realPresence;
     const vs = app.visionState;
     const status = vs === 'ready' ? (present ? `인식된 사람 ${present}명` : '카메라 준비 완료 · 카메라 앞에 서 주세요') : vs === 'loading' ? app.visionMsg : vs === 'error' ? '카메라 사용 불가 (데모만 가능)' : '카메라 꺼짐';

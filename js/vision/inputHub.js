@@ -126,7 +126,7 @@ export class InputHub {
   }
 
   _updateLobby(tMs) {
-    // 가장 가까운(큰) 최대 3명(CONFIG.vision.maxPlayers)을 고르고, 화면 왼쪽부터 P1~P3 (미러 화면 기준)
+    // 가장 가까운(큰) 최대 2명(CONFIG.vision.maxPlayers)을 고르고, 화면 왼쪽부터 P1~P2 (미러 화면 기준)
     let tracks = this.tracker.confirmedTracks(tMs, 400);
     tracks.sort((a, b) => b.size - a.size);
     const participants = tracks.slice(0, MAXP);

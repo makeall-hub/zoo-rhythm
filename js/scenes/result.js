@@ -1,6 +1,7 @@
 // 결과 화면: CLEAR/FAILED · 최종 점수(상품 기준) · 기록 번호 · 축제 등급 · 정확도 · 최고 콤보 · 판정 횟수 · 협동 미션 · 등급별 축하 연출
 // 손으로 바로 재도전(양손 2초) / 자동으로 처음 화면 → 다음 참가자
 import { CONFIG } from '../config.js';
+import { resultBgImg } from '../render/lobbyImg.js';
 import { W } from '../render/stage.js';
 import { text, neonText, rrect, progressRing, panelFill } from '../render/draw.js';
 import { posePicto } from '../render/icons.js';
@@ -58,7 +59,7 @@ export class ResultScene {
     const app = this.app, s = this.s;
     const id = s.grade.id;
     const beat = (now / 1000) * (id === 'sad' ? 1.2 : 2.1);
-    app.stage.draw(ctx, { t: now / 1000, beat, intensity: { legend: 1, great: 0.8, fun: 0.55, sad: 0.25 }[id], dt, cheer: id === 'sad' ? 0 : 0.8, scene: 'finale' });
+    app.stage.draw(ctx, { t: now / 1000, beat, intensity: { legend: 1, great: 0.8, fun: 0.55, sad: 0.25 }[id], dt, cheer: id === 'sad' ? 0 : 0.8, scene: 'finale', bgImage: resultBgImg });
     ctx.fillStyle = 'rgba(10,2,30,0.5)'; ctx.fillRect(0, 0, 1920, 1080);
     const clear = s.clear !== false;
     const col = clear ? { legend: '#ffd23e', great: '#ff4fd8', fun: '#3ee8ff', sad: '#7dff9a' }[id] : '#ff8fb8';

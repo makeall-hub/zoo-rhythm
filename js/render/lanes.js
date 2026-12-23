@@ -8,18 +8,21 @@ import { actionIcon, posePicto, drawSkeletonFit } from './icons.js';
 import { rrect, text, hexA, FONT, frostPanel, cachedRegion } from './draw.js';
 import { drawCritter, CAST, MASCOTS, poseFromActions } from './rig.js';
 import { drawHD, hdReady } from './hd/cast.js';
-import { CAT_PNG, CAT_W, CAT_H } from './catSprite.js';
+import { PLAYER_SPRITES } from './playerSprites.js';
 
-// 플레이어 캐릭터: 고양이 그림 한 장 (브라우저에 한 번만 불러 둠)
-const catImg = typeof Image !== 'undefined' ? Object.assign(new Image(), { src: CAT_PNG }) : null;
+// 플레이어 캐릭터 그림들 (수달·병아리·곰·펭귄, 브라우저에 한 번만 불러 둠). 게임마다 플레이어별로 무작위 (play.js)
+const avatarImgs = typeof Image !== 'undefined' ? PLAYER_SPRITES.map((s) => Object.assign(new Image(), { src: s.png })) : [];
+export const AVATAR_COUNT = PLAYER_SPRITES.length;
 
 /**
- * 고양이 플레이어 캐릭터. 그림은 한 장이므로 동작은 몸 전체의 움직임으로 보여 준다.
+ * 플레이어 캐릭터(수달·병아리·곰·펭귄 중 하나). 그림은 한 장이므로 동작은 몸 전체의 움직임으로 보여 준다.
  *  - 박자: 살짝 통통 / 팔 올리기(UP): 깡충 + 그쪽 앞발 (그림은 오른쪽 앞발을 든 모습, 왼쪽 동작이면 좌우 반전)
  *  - 팔 뻗기(OUT): 그쪽으로 기울기 / 무릎(KNEE): 꾹 웅크리기 / 환호(cheer): 더 크게 뜀
  */
-function drawCatAvatar(ctx, cx, footY, active, beat, cheer, color, h = 118) {
-  if (!catImg || !catImg.complete || !catImg.naturalWidth) return false;
+function drawAvatar(ctx, cx, footY, active, beat, cheer, color, idx = 0, h = 118) {
+  const n = avatarImgs.length;
+  const img = n ? avatarImgs[((idx % n) + n) % n] : null;
+  if (!img || !img.complete || !img.naturalWidth) return false;
   const has = (a) => active.has(a);
   const up = (has('L-UP') ? 1 : 0) + (has('R-UP') ? 1 : 0);
   const left = has('L-UP') || has('L-OUT') || has('L-KNEE');
@@ -31,7 +34,7 @@ function drawCatAvatar(ctx, cx, footY, active, beat, cheer, color, h = 118) {
   const bob = Math.sin(ph * Math.PI) * (4 + cheer * 10);      // 박자 통통
   const hop = up * 9 + (cheer > 0.3 ? 5 : 0);   // 판정선 노트를 가리지 않을 만큼만
   const sq = knee ? 0.84 : 1 - Math.max(0, Math.cos(ph * Math.PI * 2)) * 0.03; // 웅크림·착지 눌림
-  const w = h * CAT_W / CAT_H;
+  const w = h * img.naturalWidth / img.naturalHeight;
   // 발밑 플레이어 색 빛
   ctx.save();
   ctx.globalAlpha = 0.55;
@@ -42,7 +45,7 @@ function drawCatAvatar(ctx, cx, footY, active, beat, cheer, color, h = 118) {
   ctx.translate(cx, footY - bob - hop);
   ctx.rotate(lean * 0.22);
   ctx.scale((1 + (1 - sq) * 0.6) * (flip ? -1 : 1), sq); // 웅크리면 옆으로 살짝 퍼짐
-  ctx.drawImage(catImg, -w / 2, -h, w, h);
+  ctx.drawImage(img, -w / 2, -h, w, h);
   ctx.restore();
   return true;
 }
@@ -252,7 +255,7 @@ export function drawNoteHit(ctx, note, lane, age) {
 }
 
 /** 판정선 아래: 현재 켜진 입력 6종 + 플레이어 실시간 스켈레톤 */
-export function drawLaneLive(ctx, lane, slot, color, aspect, { beat = 0, cheer = 0, t = 0, mascot = true, expr = 'normal' } = {}) {
+export function drawLaneLive(ctx, lane, slot, color, aspect, { beat = 0, cheer = 0, t = 0, mascot = true, expr = 'normal', avatar = lane.i } = {}) {
   const { x, w } = lane;
   const active = new Set(slot?.active || []);
   const order = ['L-UP', 'L-OUT', 'L-KNEE', 'R-KNEE', 'R-OUT', 'R-UP'];
@@ -266,8 +269,8 @@ export function drawLaneLive(ctx, lane, slot, color, aspect, { beat = 0, cheer =
     pose.expr = expr;
     const spin = slot?.turnAt ? (performance.now() - slot.turnAt) / 600 : 1;
     if (spin < 1) { ctx.save(); ctx.translate(lane.cx, 0); ctx.scale(Math.cos(spin * Math.PI * 2) || 0.01, 1); ctx.translate(-lane.cx, 0); pose.expr = 'joy'; }
-    // 고양이 그림이 준비되면 고양이, 아니면 예전 동물 캐릭터
-    if (!drawCatAvatar(ctx, lane.cx, LANE_BOTTOM - 64, active, beat, cheer, color)) {
+    // 플레이어 캐릭터 그림이 준비되면 그 그림, 아니면 예전 동물 캐릭터
+    if (!drawAvatar(ctx, lane.cx, LANE_BOTTOM - 64, active, beat, cheer, color, avatar)) {
       if (!(hdReady() && drawHD(ctx, key, pose, lane.cx, LANE_BOTTOM - 62, 0.62, t))) drawCritter(ctx, CAST[key], pose, lane.cx, LANE_BOTTOM - 64, 0.6, t);
     }
     if (spin < 1) ctx.restore();

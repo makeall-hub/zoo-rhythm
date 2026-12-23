@@ -3,6 +3,7 @@
 // - 마우스·터치: 카드를 누르면 바로 시작 / 키보드: ←→ 로 고르고 Enter
 // - 고른 곡의 후렴 부분을 미리 들려 준다. 20초 동안 정하지 않으면 지금 고른 곡으로 시작
 import { W, H } from '../render/stage.js';
+import { selectBgImg } from '../render/lobbyImg.js';
 import { text, neonText, rrect, frostPanel, hexA, progressRing } from '../render/draw.js';
 import { FileMusic } from '../audio/synth.js';
 
@@ -112,7 +113,7 @@ export class SelectScene {
 
   render(ctx, dt, now) {
     const app = this.app;
-    app.stage.draw(ctx, { t: now / 1000, beat: 0, intensity: 0.3, dt, showBand: false, scene: 'party' });
+    app.stage.draw(ctx, { t: now / 1000, beat: 0, intensity: 0.3, dt, showBand: false, scene: 'party', bgImage: selectBgImg });
     neonText(ctx, '곡 선택', W / 2, 92, { size: 70, color: '#ffd23e' });
     text(ctx, '왼손을 들면 왼쪽 곡 · 오른손을 들면 오른쪽 곡 — 그대로 1.5초 유지하면 시작!', W / 2, 160, { size: 30, color: '#fff', stroke: '#14062b', strokeW: 6 });
     const list = app.songs;

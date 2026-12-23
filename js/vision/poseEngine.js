@@ -21,7 +21,7 @@ const fromRoot = (p) => new URL(p, ROOT).href;
 const EMBED = () => globalThis.__ZR_EMBED__ || null;
 
 export const STRATEGIES = {
-  multi: [{ x0: 0, x1: 1, core: [0, 1], numPoses: 3 }],
+  multi: [{ x0: 0, x1: 1, core: [0, 1], numPoses: CONFIG.vision.maxPlayers }],
   strips2: [{ x0: 0, x1: 0.65, core: [0, 0.5], numPoses: 2 }, { x0: 0.35, x1: 1, core: [0.5, 1], numPoses: 2 }],
   strips3: [
     { x0: 0, x1: 0.45, core: [0, 0.3625], numPoses: 2 },
@@ -33,7 +33,7 @@ export const STRATEGIES = {
 // 혼자(1명)일 때 쓰는 전체 화면 검출기. 2구역 방식은 화면 가운데(구역 경계)에 선 사람의 몸·팔이 잘리고
 // 프레임마다 다른 구역 결과가 번갈아 쓰여 인식이 흔들리므로, 1명일 때는 화면 전체를 정확한 모델로 한 번 검출한다
 // (Lite 2구역 2회 대신 Full 전체 1회라 부담은 비슷).
-const SOLO_STRIP = { x0: 0, x1: 1, core: [0, 1], numPoses: 3, solo: true }; // 최대 참가 3명
+const SOLO_STRIP = { x0: 0, x1: 1, core: [0, 1], numPoses: CONFIG.vision.maxPlayers, solo: true }; // 최대 참가 인원 (2명)
 
 /** 검출 전략의 구역 목록 (+ 여러 구역이면 혼자용 전체 화면 검출기 추가) */
 export function stripsFor(strategy) {

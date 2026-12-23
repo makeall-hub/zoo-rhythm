@@ -11,7 +11,7 @@ import { ScoreKeeper } from '../game/score.js';
 import { SynthMusic, FileMusic } from '../audio/synth.js';
 import { VirtualPlayer } from '../vision/virtualPlayers.js';
 import { drawSkeleton } from '../render/icons.js';
-import { drawHoldTail, drawHoldHead, laneLayout, drawLaneBase, drawLaneLive, drawNote, drawNoteHit, iconLayout, project, statusMessage, MODE_STYLE, JUDGE_Y } from '../render/lanes.js';
+import { AVATAR_COUNT, drawHoldTail, drawHoldHead, laneLayout, drawLaneBase, drawLaneLive, drawNote, drawNoteHit, iconLayout, project, statusMessage, MODE_STYLE, JUDGE_Y } from '../render/lanes.js';
 
 // 플레이 화면 배경 그림 (모든 구간 공통). 불러오기 전에는 예전 무대 그림
 const playBgImg = typeof Image !== 'undefined' ? Object.assign(new Image(), { src: PLAY_BG }) : null;
@@ -30,6 +30,10 @@ export class PlayScene {
     this.N = demo ? (bots || 2 + Math.floor(Math.random() * (CONFIG.vision.maxPlayers - 1))) : (players || app.hub.numLocked || 1);
     this.diff = S.difficulty;
     const ratio = { solo: S.coopSolo, unison: S.coopUnison, role: S.coopRole };
+    // 플레이어 캐릭터: 게임마다 무작위 (같은 게임 안에서는 서로 다른 캐릭터)
+    const pool = Array.from({ length: AVATAR_COUNT }, (_, i) => i);
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    this.avatars = Array.from({ length: this.N }, (_, i) => pool[i % Math.max(1, pool.length)]);
     this.chart = compileChart(app.song, { players: this.N, difficulty: this.diff, ratio, turns: S.turnNotes !== false, seed: demo ? Math.floor(Math.random() * 1e6) : undefined });
     this.approach = CONFIG.difficulty[this.diff].approach;
     this.lanes = laneLayout(this.N);
@@ -282,7 +286,7 @@ export class PlayScene {
       const slot = app.hub.slots[p];
       const lm = this.laneMood[p];
       const expr = lm.expr && now < lm.until ? lm.expr : this.score.combo >= 10 ? 'happy' : 'normal';
-      drawLaneLive(ctx, ln, slot, CONFIG.playerColors[p], this.demo ? 16 / 9 : app.camera.aspect, { beat: Math.max(0, beat), cheer: this.laneFx[p], t: now / 1000, expr });
+      drawLaneLive(ctx, ln, slot, CONFIG.playerColors[p], this.demo ? 16 / 9 : app.camera.aspect, { beat: Math.max(0, beat), cheer: this.laneFx[p], t: now / 1000, expr, avatar: this.avatars?.[p] ?? p });
       const msg = this.demo ? null : statusMessage(slot);
       if (msg) {
         rrect(ctx, ln.x + 12, JUDGE_Y + 70, ln.w - 24, 64, 16); ctx.fillStyle = 'rgba(200,20,90,0.88)'; ctx.fill();
