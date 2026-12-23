@@ -248,10 +248,11 @@ export class PoseEngine {
   }
 
   /** 한 프레임 추론 → 전체 화면 기준 정규화 좌표의 포즈 목록 */
-  detect(source, tMs, layout = 'strips') {
+  detect(source, tMs, layout = 'strips', wins = this._pairWins) {
     const ts = Math.max(this._lastTs + 1, Math.round(tMs ?? performance.now()));
     this._lastTs = ts;
     const solo = this.instances.find((i) => i.strip.solo);
+    if (layout === 'pair' && wins) return { landmarks: this._detectPair(source, ts, wins) };
     if (solo && layout === 'solo') return { landmarks: solo.lm.detectForVideo(this._small(source), ts).landmarks };
     const list = this.instances.filter((i) => !i.strip.solo);
     if (list.length === 1) return { landmarks: list[0].lm.detectForVideo(this._small(source), ts).landmarks };
@@ -272,6 +273,53 @@ export class PoseEngine {
       }
     }
     return { landmarks: out };
+  }
+
+  /**
+   * 2인 플레이 전용 '짝 창' 검출: 두 플레이어 각자의 위치를 가운데에 둔 창(가로 0.6)을 잘라 창마다 1명만 찾는다.
+   * 고정 2구역(경계에서 몸이 잘리고, 구역마다 최대 2명이라 매번 사람 찾기까지 돎)보다
+   * ① 플레이어가 늘 창 가운데라 잘림이 없고 ② numPoses=1 이라 따라가기만 해서 더 정확하고 가볍다.
+   * @param wins [{ x0, x1, cx }] 카메라 원본 좌표(0~1), 왼쪽부터
+   */
+  _detectPair(source, ts, wins) {
+    const list = this.instances.filter((i) => !i.strip.solo);
+    const sw = source.videoWidth || source.width, sh = source.videoHeight || source.height;
+    const out = [];
+    list.forEach((it, k) => {
+      const w = wins[k]; if (!w) return;
+      const srcW = (w.x1 - w.x0) * sw;
+      const scale = Math.min(1, (CONFIG.vision.stripMaxH || 720) / sh);
+      const cw = Math.round(srcW * scale), ch = Math.round(sh * scale);
+      if (it.canvas.width !== cw || it.canvas.height !== ch) { it.canvas.width = cw; it.canvas.height = ch; it.ctx = it.canvas.getContext('2d', { willReadFrequently: false }); }
+      it.ctx.drawImage(source, w.x0 * sw, 0, srcW, sh, 0, 0, cw, ch);
+      const r = it.lm.detectForVideo(it.canvas, ts);
+      let best = null, bd = 0.22; // 창 가운데(그 플레이어 자리)에서 가장 가까운 사람만
+      for (const pose of r.landmarks) {
+        const mapped = pose.map((p) => ({ x: w.x0 + p.x * (w.x1 - w.x0), y: p.y, z: p.z, visibility: p.visibility, presence: p.presence }));
+        const d = Math.abs(torsoCenterX(mapped) - w.cx);
+        if (d < bd) { bd = d; best = mapped; }
+      }
+      if (best) out.push(best);
+    });
+    return out;
+  }
+
+  /**
+   * 2인 플레이 중 두 플레이어 위치(카메라 원본 x, 0~1)를 알려 주면 '짝 창' 검출로 바꾼다. null 이면 해제.
+   * 창은 플레이어가 0.06 이상 움직였을 때만 옮긴다 (창이 자주 움직이면 모델의 따라가기가 끊김)
+   */
+  setPairTargets(xs) {
+    const pairOk = xs && xs.length === 2 && this.instances.filter((i) => !i.strip.solo).length === 2;
+    if (!pairOk) { this._pairWins = null; return; }
+    const sorted = [...xs].sort((a, b) => a - b);
+    const W = CONFIG.vision.pairWindow || 0.6;
+    const prev = this._pairWins || [];
+    this._pairWins = sorted.map((x, k) => {
+      const p = prev[k];
+      if (p && Math.abs(p.cx - x) < 0.06) return p;
+      const x0 = Math.max(0, Math.min(1 - W, x - W / 2));
+      return { x0, x1: x0 + W, cx: x };
+    });
   }
 
   get hasSolo() { return this.instances.some((i) => i.strip.solo); }
@@ -295,7 +343,7 @@ export class PoseEngine {
       const s = it.strip;
       if (s.solo) return n === 1 ? 1 : s.numPoses;            // 혼자 플레이: 1명만 따라감
       if (this.instances.length === 1) return n > 0 ? Math.min(s.numPoses, n) : s.numPoses; // 전체 1장 방식
-      return s.numPoses;                                       // 구역 방식은 구역마다 그대로
+      return n === 2 ? 1 : s.numPoses;                          // 2인 플레이: 짝 창마다 1명 (setPairTargets)
     });
     if (want.every((v, i) => v === this._numPoses[i])) return;
     this._numPoses = want;
@@ -326,6 +374,7 @@ export class PoseEngine {
     if (!this.hasSolo) return 'strips';
     this._layoutFrame++;
     if (this.layout === 'solo' && !this._layoutForced && this._layoutFrame % 12 === 0) return 'strips';
+    if (this.layout === 'strips' && this._pairWins) return 'pair';
     return this.layout;
   }
 
@@ -402,7 +451,7 @@ export class PoseEngine {
         if (!frame && typeof VideoFrame !== 'undefined') { try { frame = new VideoFrame(video, { timestamp: Math.round(perfNow * 1000) }); } catch (_) { frame = null; } }
         if (!frame) frame = await createImageBitmap(video);
         if (!this.running || gen !== this._gen) { frame.close(); inflight = null; return; }
-        w.postMessage({ type: 'frame', id, frame, ts, layout, stripMaxH: CONFIG.vision.stripMaxH }, [frame]);
+        w.postMessage({ type: 'frame', id, frame, ts, layout, stripMaxH: CONFIG.vision.stripMaxH, wins: layout === 'pair' ? this._pairWins : null }, [frame]);
       } catch (e) {
         inflight = null;
         console.warn('[PoseEngine] 프레임 전달 실패', e);

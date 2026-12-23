@@ -24,6 +24,7 @@ export const CONFIG = {
     soloLayout: true,            // 혼자(1명)일 때 화면을 나누지 않고 전체 화면을 한 번에 검출 (2구역 경계에 서서 몸이 잘리는 문제 방지)
     soloModel: null,             // 혼자용 검출 모델 (null = 설정의 '인식 모델'과 같게 · 기본 Lite. 예전 Full 고정은 추론이 ~1.4배 느렸음)
     inferMaxH: 360,              // 전체 화면 검출(혼자·전체 1장) 때 인식에 넣는 영상 높이 상한 (640×360). 모델 입력이 256px 이라 가까이 선 사람은 차이 거의 없음
+    pairWindow: 0.6,             // 2인 플레이 '짝 창' 가로 폭 (화면 폭 비율, 플레이어 자리를 가운데에 둠)
     stripMaxH: 540,              // 구역 검출 때 구역 영상 높이 상한 (예전 720)
     useWorker: true,             // 자세 인식을 별도 스레드(Worker)에서 실행 (실패 시 자동으로 메인 스레드). 주소에 ?worker=0 이면 끔
     remoteLibPath: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/vision_bundle.mjs',
@@ -48,9 +49,9 @@ export const CONFIG = {
 
   gesture: {
     // 모든 거리값은 몸통 길이(어깨 중심~엉덩이 중심) 대비 비율. 각도는 도(degree).
-    up:   { onRise: 0.22, offRise: 0.08, onElev: 55, offElev: 40 },
+    up:   { onRise: 0.22, offRise: 0.08, onElev: 55, offElev: 40, highRise: 0.28, highElev: 40 }, // high*: 손이 머리 높이인 만세 자세 (gestures.js)
     out:  { onReach: 0.62, offReach: 0.45, onElevMax: 32, onElevMin: -28, offElevMax: 50, offElevMin: -45, onElbow: 140, offElbow: 115 },
-    knee: { onRatio: 0.70, offRatio: 0.82, diffOn: 0.16, ankleDiffOn: 0.10, strongRatio: 0.45 },
+    knee: { onRatio: 0.70, offRatio: 0.82, diffOn: 0.16, ankleDiffOn: 0.10 }, // 양 무릎 동시 입력 없음 (gestures.js)
     confirmFrames: 2,            // 활성화 확정 프레임 수 (온셋 시각은 첫 프레임 시각을 사용)
     releaseFrames: 2,            // 해제 확정 프레임 수
     occlusionHoldMs: 350,        // 관절이 가려졌을 때 상태 유지 시간

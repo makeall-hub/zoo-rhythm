@@ -120,13 +120,19 @@ export function drawSkeleton(ctx, lm, rect, { color = '#3ee8ff', active = [], lw
     if ([26, 28].includes(b)) return act.has('R-KNEE') ? 'R' : null;
     return null;
   };
+  // 인식된 동작의 팔·다리: 그 플레이어 색 그대로 두껍게 + 흰 심 (예전엔 왼쪽=하늘색·오른쪽=분홍이라
+  // 2인 플레이에서 P2 의 왼팔이 P1 색으로 보여 '두 사람이 섞여 인식된 것'처럼 보였음)
   for (const [a, b] of BONES) {
     const pa = lm[a], pb = lm[b];
     if (!vis(pa) || !vis(pb)) continue;
     const s = limbAct(a, b);
-    ctx.strokeStyle = s ? SIDE[s] : color;
-    ctx.lineWidth = s ? lw * 1.5 : lw;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = s ? lw * 1.8 : lw;
     ctx.beginPath(); ctx.moveTo(...M(pa)); ctx.lineTo(...M(pb)); ctx.stroke();
+    if (s) {
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = lw * 0.6;
+      ctx.beginPath(); ctx.moveTo(...M(pa)); ctx.lineTo(...M(pb)); ctx.stroke();
+    }
   }
   if (head && vis(lm[0])) {
     const [hx, hy] = M(lm[0]);

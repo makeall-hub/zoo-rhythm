@@ -57,7 +57,32 @@ async function init(m) {
 }
 
 /** poseEngine.js 의 detect 와 같은 계산 (혼자 모드: 전체 화면 1회 / 구역 모드: 구역별 검출 → 전체 화면 좌표로 변환, 몸 중심 구역만 채택) */
-function detect(source, ts, layout, stripMaxH = 720) {
+/** 2인 '짝 창' 검출 (poseEngine._detectPair 와 같은 계산) */
+function detectPair(source, ts, wins, stripMaxH) {
+  const list = instances.filter((i) => !i.strip.solo);
+  const sw = source.displayWidth || source.videoWidth || source.width, sh = source.displayHeight || source.videoHeight || source.height;
+  const out = [];
+  list.forEach((it, k) => {
+    const w = wins[k]; if (!w) return;
+    const srcW = (w.x1 - w.x0) * sw;
+    const scale = Math.min(1, stripMaxH / sh);
+    const cw = Math.round(srcW * scale), ch = Math.round(sh * scale);
+    if (it.canvas.width !== cw || it.canvas.height !== ch || !it.ctx) { it.canvas.width = cw; it.canvas.height = ch; it.ctx = it.canvas.getContext('2d', { willReadFrequently: false }); }
+    it.ctx.drawImage(source, w.x0 * sw, 0, srcW, sh, 0, 0, cw, ch);
+    const r = it.lm.detectForVideo(it.canvas, ts);
+    let best = null, bd = 0.22;
+    for (const pose of r.landmarks) {
+      const mapped = pose.map((p) => ({ x: w.x0 + p.x * (w.x1 - w.x0), y: p.y, z: p.z, visibility: p.visibility, presence: p.presence }));
+      const d = Math.abs(torsoCenterX(mapped) - w.cx);
+      if (d < bd) { bd = d; best = mapped; }
+    }
+    if (best) out.push(best);
+  });
+  return out;
+}
+
+function detect(source, ts, layout, stripMaxH = 720, wins = null) {
+  if (layout === 'pair' && wins) return detectPair(source, ts, wins, stripMaxH);
   const solo = instances.find((i) => i.strip.solo);
   if (solo && layout === 'solo') return solo.lm.detectForVideo(source, ts).landmarks;
   const list = instances.filter((i) => !i.strip.solo);
@@ -95,7 +120,7 @@ self.onmessage = async (e) => {
     if (busy) await busy;
     const t0 = performance.now();
     try {
-      const landmarks = detect(m.frame, m.ts, m.layout, m.stripMaxH || 720);
+      const landmarks = detect(m.frame, m.ts, m.layout, m.stripMaxH || 720, m.wins);
       // 랜드마크를 일반 객체로 복사 (구조화 복제 대상)
       const plain = landmarks.map((pose) => pose.map((p) => ({ x: p.x, y: p.y, z: p.z, visibility: p.visibility, presence: p.presence })));
       self.postMessage({ type: 'result', id: m.id, landmarks: plain, inferMs: performance.now() - t0 });

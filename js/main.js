@@ -278,7 +278,15 @@ class App {
       this.pose.updateLayout(conf, N ? (N === 1 ? 'solo' : 'strips') : null);
     }
     // 플레이 인원이 정해지면 한 번에 찾을 최대 인원을 줄여 추론을 가볍게 (혼자면 1명)
-    if (this.visionState === 'ready') this.pose.setPlayers(this.hub.mode === 'locked' ? this.hub.numLocked || 0 : 0);
+    if (this.visionState === 'ready') {
+      const n = this.hub.mode === 'locked' ? this.hub.numLocked || 0 : 0;
+      this.pose.setPlayers(n);
+      // 2인: 두 플레이어 자리를 가운데에 둔 '짝 창'으로 각각 인식 (카메라 원본 좌표로 되돌려 넘김)
+      if (n === 2) {
+        const xs = this.hub.slots.slice(0, 2).map((s) => s.screenX).filter((x) => typeof x === 'number').map((x) => (this.hub.flip ? x : 1 - x));
+        this.pose.setPairTargets(xs.length === 2 ? xs : null);
+      } else this.pose.setPairTargets(null);
+    }
     this._autoDelegate();
     this.perf.tick(now, { scene: this.sceneName, ...this._perfMeta() });
     this.conductor?.tick();
