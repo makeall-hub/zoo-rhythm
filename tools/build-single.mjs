@@ -38,6 +38,9 @@ const data = (id, p) => `<script type="application/octet-stream" id="${id}">${b6
 // 자세 인식 Worker: MediaPipe IIFE 번들(self.Vision) + Worker 코드를 한 스크립트로 (Blob 주소로 실행)
 const workerSrc = rd('vendor/mediapipe/vision_bundle.js').replace(/\/\/# sourceMappingURL=.*$/m, '') + '\n;\n' + rd('js/vision/poseWorker.js');
 const workerBlock = `<script type="application/octet-stream" id="zr-worker">${Buffer.from(workerSrc).toString('base64')}</script>\n`;
+// 곡 음원 (songs/audio/*.mp3) → zr-audio-<이름>
+const audioDir = path.join(ROOT, 'songs/audio');
+const audioBlocks = fs.existsSync(audioDir) ? fs.readdirSync(audioDir).filter((f) => f.endsWith('.mp3')).map((f) => data(`zr-audio-${f.replace(/\.mp3$/, '')}`, `songs/audio/${f}`)).join('') : '';
 const version = new Date().toISOString().slice(0, 16).replace('T', ' ');
 
 const html = `<!DOCTYPE html>
@@ -55,7 +58,7 @@ ${vStyle}
 <body>
 ${body}
 <template id="zr-verify">${vBody}</template>
-${workerBlock}${data('zr-loader', 'vendor/mediapipe/wasm/vision_wasm_internal.js')}${data('zr-wasm', 'vendor/mediapipe/wasm/vision_wasm_internal.wasm')}${MODELS.map((m) => data(`zr-model-${m}`, `models/pose_landmarker_${m}.task`)).join('')}<script>
+${workerBlock}${audioBlocks}${data('zr-loader', 'vendor/mediapipe/wasm/vision_wasm_internal.js')}${data('zr-wasm', 'vendor/mediapipe/wasm/vision_wasm_internal.wasm')}${MODELS.map((m) => data(`zr-model-${m}`, `models/pose_landmarker_${m}.task`)).join('')}<script>
 ${js}
 </script>
 </body>

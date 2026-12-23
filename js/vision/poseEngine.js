@@ -93,7 +93,7 @@ export class PoseEngine {
     };
   }
 
-  async _initWorker(buf, soloBuf, strips, onProgress) {
+  async _initWorker(buf, soloBuf, strips, onProgress, delegate = 'GPU') {
     this._killWorker();
     const src = this._workerSources();
     onProgress?.('인식 엔진 초기화 중 (Worker)…');
@@ -102,13 +102,13 @@ export class PoseEngine {
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('Worker 초기화 시간 초과')), 45000);
       w.onmessage = (e) => {
-        if (e.data.type === 'ready') { clearTimeout(timer); resolve(); }
+        if (e.data.type === 'ready') { clearTimeout(timer); this._workerDelegate = e.data.delegate || delegate; resolve(); }
         else if (e.data.type === 'error') { clearTimeout(timer); reject(new Error(e.data.msg)); }
       };
       w.onerror = (e) => { clearTimeout(timer); e.preventDefault?.(); reject(new Error(e.message || 'Worker 오류')); };
       w.postMessage({
         type: 'init', libUrl: src.libUrl, wasmLoaderPath: src.wasmLoaderPath, wasmBinaryPath: src.wasmBinaryPath, loaderData: src.loaderData, wasmData: src.wasmData,
-        model: buf.slice().buffer, soloModel: soloBuf !== buf ? soloBuf.slice().buffer : null, delegate: 'GPU', strips: strips.map((s) => ({ ...s })),
+        model: buf.slice().buffer, soloModel: soloBuf !== buf ? soloBuf.slice().buffer : null, delegate, strips: strips.map((s) => ({ ...s })),
         conf: { minPoseDetectionConfidence: V.minPoseDetectionConfidence, minPosePresenceConfidence: V.minPosePresenceConfidence, minTrackingConfidence: V.minTrackingConfidence },
       }, [src.loaderData, src.wasmData].filter(Boolean));
     }).catch((e) => { try { w.terminate(); } catch (_) {} throw e; });
@@ -182,15 +182,16 @@ export class PoseEngine {
     this.layout = strips.some((s) => s.solo) ? 'solo' : 'strips';
     this._initOpts = { model, delegate, strategy, onProgress };
     this.stats.inferMs = 0; this._nInfer = 0; this._inferHist = [];
-    // 1순위: Worker (GPU). 실패하면 아래 메인 스레드 방식으로 진행
-    if (delegate === 'GPU' && !_noWorker && this._workerAvailable()) {
+    this._numPoses = strips.map((s) => s.numPoses); this._players = -1;
+    // 1순위: Worker (GPU 또는 CPU). 실패하면 아래 메인 스레드 방식으로 진행
+    if (!_noWorker && this._workerAvailable()) {
       try {
         for (const it of this.instances) { try { it.lm?.close(); } catch (_) {} }
-        await this._initWorker(buf, soloBuf, strips, onProgress);
+        await this._initWorker(buf, soloBuf, strips, onProgress, delegate);
         this.instances = strips.map((strip) => ({ lm: null, strip, canvas: null }));
         this.landmarker = { worker: true };
         this.threaded = true; this.workerError = null;
-        this.delegate = 'GPU'; this.strategy = strategy; this.modelName = model;
+        this.delegate = this._workerDelegate || delegate; this.strategy = strategy; this.modelName = model;
         return true;
       } catch (e) {
         console.warn('[PoseEngine] Worker 사용 불가 → 메인 스레드에서 실행', e);
@@ -262,6 +263,37 @@ export class PoseEngine {
   }
 
   get hasSolo() { return this.instances.some((i) => i.strip.solo); }
+
+  /** 최근 추론 시간 중앙값 (ms, 표본 부족하면 0) */
+  get inferMedian() {
+    const h = this._inferHist || [];
+    return h.length >= 5 ? [...h].sort((a, b) => a - b)[h.length >> 1] : 0;
+  }
+
+  /**
+   * 플레이 인원에 맞춰 '한 번에 찾을 최대 인원(numPoses)'을 줄인다 (매 프레임 호출, 바뀔 때만 적용).
+   * MediaPipe 는 따라가고 있는 사람 수가 numPoses 보다 적으면 매 프레임 '사람 찾기(검출기)'를 다시 돌리므로,
+   * 혼자 플레이할 때 numPoses=4 이면 매번 검출기까지 돌아 느리다 → 1로 줄이면 검출기는 사람을 놓쳤을 때만 돈다.
+   * @param n 플레이 중 참가 인원 (0 = 대기 화면 · 기본값 사용)
+   */
+  setPlayers(n) {
+    if (n === this._players || !this.instances.length) return;
+    this._players = n;
+    const want = this.instances.map((it) => {
+      const s = it.strip;
+      if (s.solo) return n === 1 ? 1 : s.numPoses;            // 혼자 플레이: 1명만 따라감
+      if (this.instances.length === 1) return n > 0 ? Math.min(s.numPoses, n) : s.numPoses; // 전체 1장 방식
+      return s.numPoses;                                       // 구역 방식은 구역마다 그대로
+    });
+    if (want.every((v, i) => v === this._numPoses[i])) return;
+    this._numPoses = want;
+    if (this.threaded && this.worker) this.worker.postMessage({ type: 'opts', numPoses: want });
+    else {
+      this._optsBusy = true;
+      Promise.all(this.instances.map((it, i) => it.lm?.setOptions?.({ numPoses: want[i] })))
+        .catch((e) => console.warn('[PoseEngine] numPoses 변경 실패', e)).finally(() => { this._optsBusy = false; });
+    }
+  }
 
   /**
    * 검출 방식 결정 (매 렌더 프레임 호출)
@@ -375,7 +407,7 @@ export class PoseEngine {
     this._killWorker();
     try {
       const o = this._initOpts || {};
-      await this.init({ model: o.model || this.modelName || 'lite', delegate: 'GPU', strategy: o.strategy || this.strategy, onProgress: o.onProgress, _noWorker: true });
+      await this.init({ model: o.model || this.modelName || 'lite', delegate: o.delegate || 'GPU', strategy: o.strategy || this.strategy, onProgress: o.onProgress, _noWorker: true });
       if (wasRunning && video) this.start(video, onResult);
     } catch (e) { console.error('[PoseEngine] 메인 스레드 전환 실패', e); }
   }
@@ -389,7 +421,7 @@ export class PoseEngine {
     const step = (now, meta) => {
       if (!this.running) return;
       schedule();
-      if (!this.landmarker || video.readyState < 2 || !video.videoWidth) return;
+      if (!this.landmarker || video.readyState < 2 || !video.videoWidth || this._optsBusy) return;
       const perfNow = performance.now();
       // 추론이 33ms 를 넘으면 (최근 중앙값 × 1.5) 간격으로 → 추론 사이에 화면을 그릴 여유가 생긴다.
       // 단, 인식이 너무 드물어지지 않게 최대 66ms (최소 초당 15회)

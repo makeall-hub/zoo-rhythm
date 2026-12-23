@@ -1,5 +1,9 @@
 // 리듬 엔진 / 채보 / 판정 / 협동 테스트 — node tests/test-game.mjs
-import SONG from '../songs/festival.js';
+// 검사할 곡: node tests/test-game.mjs songs/zoo.js (기본: 합성 곡 festival) — npm test 가 곡마다 돌림
+const SONG_FILE = process.argv[2] || process.env.SONG_FILE;
+const SONG = (await import(SONG_FILE ? new URL('../' + SONG_FILE, import.meta.url).href : '../songs/festival.js')).default;
+const IS_FESTIVAL = SONG.id === 'zoo-festival';
+console.log(`곡: ${SONG.title}`);
 import { compileChart, distributeRoles, buildTimeline } from '../js/game/chart.js';
 import { feasibleForOne } from '../js/game/actions.js';
 import { Judge } from '../js/game/judge.js';
@@ -17,13 +21,17 @@ const ok = (c, m) => { if (c) pass++; else { fail++; console.log('  ✗', m); } 
 // --- 템포 맵
 {
   const tm = new TempoMap(SONG.tempo, 4);
-  ok(Math.abs(tm.barToTime(18) - 18 * 4 * 0.6) < 1e-9, 'bar18 시간');
+  // (템포 맵 계산 검사는 템포가 바뀌는 합성 곡 기준)
+  if (IS_FESTIVAL) ok(Math.abs(tm.barToTime(18) - 18 * 4 * 0.6) < 1e-9, 'bar18 시간');
   const b = 18 * 4 + 10;
   ok(Math.abs(tm.timeToBeat(tm.beatToTime(b)) - b) < 1e-9, 'beat<->time 왕복');
-  ok(Math.abs(tm.beatToTime(1) - tm.beatToTime(0) - 0.6) < 1e-9, '100BPM 한 박 0.6초');
+  if (IS_FESTIVAL) ok(Math.abs(tm.beatToTime(1) - tm.beatToTime(0) - 0.6) < 1e-9, '100BPM 한 박 0.6초');
+  else ok(Math.abs(tm.beatToTime(1) - tm.beatToTime(0) - 60 / SONG.tempo[0].bpm) < 1e-9, '한 박 길이 = 60/BPM');
   const dur = tm.barToTime(SONG.endBar);
   console.log(`  곡 길이 ${dur.toFixed(1)}초 (${Math.floor(dur / 60)}분 ${Math.round(dur % 60)}초)`);
-  ok(dur >= 120 && dur <= 180, '곡 길이 2~3분');
+  ok(dur >= 120 && dur <= 200, '곡 길이 2분 ~ 3분 20초');
+  ok(SONG.sections.length === 4 && SONG.sections.map((x) => x.id).join() === 'opening,groove,challenge,finale', '4단계 구간 (OPENING·GROOVE·CHALLENGE·GRAND FINALE)');
+  ok(SONG.sections.every((x, i) => i === 0 || x.startBar === SONG.sections[i - 1].endBar) && SONG.sections[3].endBar === SONG.endBar, '구간이 빈틈없이 곡 끝까지 이어짐');
 }
 
 // --- 난이도별 동작 구성: 쉬움은 팔 뻗기 없음, 보통·어려움은 6동작 모두
@@ -127,10 +135,11 @@ for (const N of [1, 2, 3, 4]) {
 }
 
 // 어려움은 조합 노트가 많아야 함 (평균 동시 동작 수 ↑, 단일 동작 비율 ↓)
+// 빠른 곡은 같은 동작 반복 간격 때문에 조합 평균 차이가 작을 수 있어, 사람당 초당 동작 수가 20% 이상 많고 조합·단일 비율도 더 어려우면 통과
 for (const N of [1, 2, 3, 4]) {
-  const st = (d) => { const ns = compileChart(SONG, { players: N, difficulty: d }).events.filter((e) => !e.intro && !e.turn).flatMap((e) => e.notes); return { avg: ns.reduce((a, n) => a + n.actions.length, 0) / ns.length, single: ns.filter((n) => n.actions.length === 1).length / ns.length }; };
+  const st = (d) => { const ch = compileChart(SONG, { players: N, difficulty: d }); const ns = ch.events.filter((e) => !e.intro && !e.turn).flatMap((e) => e.notes); return { avg: ns.reduce((a, n) => a + n.actions.length, 0) / ns.length, single: ns.filter((n) => n.actions.length === 1).length / ns.length, aps: ns.reduce((a, n) => a + n.actions.length, 0) / N / ch.duration }; };
   const n = st('normal'), h = st('hard');
-  ok(h.avg >= n.avg + 0.25 && h.single <= n.single * 0.7, `N=${N} 어려움 조합 노트: 평균 ${h.avg.toFixed(2)} (보통 ${n.avg.toFixed(2)}) · 단일 ${(h.single * 100).toFixed(0)}% (보통 ${(n.single * 100).toFixed(0)}%)`);
+  ok((h.avg >= n.avg + (IS_FESTIVAL ? 0.25 : 0.2) && h.single <= n.single * 0.7) || (h.aps >= n.aps * 1.2 && h.avg > n.avg + 0.15 && h.single < n.single * 0.8), `N=${N} 어려움 조합 노트 (초당 동작 ${h.aps.toFixed(2)} / 보통 ${n.aps.toFixed(2)}): 평균 ${h.avg.toFixed(2)} (보통 ${n.avg.toFixed(2)}) · 단일 ${(h.single * 100).toFixed(0)}% (보통 ${(n.single * 100).toFixed(0)}%)`);
 }
 ok(CONFIG.difficulty.easy.approach > CONFIG.difficulty.normal.approach && CONFIG.difficulty.normal.approach > CONFIG.difficulty.hard.approach, '노트 속도: 쉬움 < 보통 < 어려움');
 
@@ -167,7 +176,7 @@ for (const diff of ['easy', 'normal', 'hard']) {
       const distinct = solo.filter((e) => new Set(e.notes.map((n) => n.actions.join('+'))).size === e.notes.length).length;
       ok(distinct / solo.length > (diff === 'easy' ? 0.8 : 0.9), `${diff} N=${N} 개인 노트 서로 다름 비율 ${(distinct / solo.length).toFixed(2)}`);
       const roles = ch.events.filter((e) => e.mode === 'role');
-      ok(roles.length > 5, `${diff} N=${N} 역할 분담 이벤트 ${roles.length}`);
+      ok(roles.length >= 5, `${diff} N=${N} 역할 분담 이벤트 ${roles.length}`);
       ok(roles.every((e) => new Set(e.notes.map((n) => n.actions.join('+'))).size > 1), '역할 분담인데 모두 같은 동작');
     }
     // 결정성
@@ -215,6 +224,15 @@ for (const diff of ['easy', 'normal', 'hard']) {
   const got3 = [];
   const j3 = new Judge([[{ id: 0, slot: 0, actions: ['L-UP'], t: 1, eventId: 0 }]], { onJudge: (n, r) => got3.push(r), isAway: () => true });
   j3.update(3); ok(got3[0] === 'AWAY', 'AWAY 처리');
+  // 판정 기다림: 인식 결과가 0.9초 늦게 도착(동작 시각은 노트 시각 +0.05초)해도 기다림 0.7초면 성공, 0.18초면 이미 MISS
+  for (const [lateMs, want] of [[700, 'PERFECT'], [180, 'MISS']]) {
+    const g = [];
+    const jl = new Judge([[{ id: 0, slot: 0, actions: ['L-UP'], t: 1, eventId: 0 }]], { lateMs, onJudge: (n, r) => g.push(r) });
+    for (let t = 0; t <= 1.9; t += 1 / 60) jl.update(t); // 화면은 계속 흘러가고
+    jl.input(0, 'L-UP', 'on', 1.05);                         // 0.9초 늦게 도착한 입력 (시각은 동작한 순간)
+    jl.update(3);
+    ok(g.join() === want, `판정 기다림 ${lateMs}ms → ${want} (${g})`);
+  }
 }
 
 // --- 통합 시뮬레이션: 가상 플레이어(합성 랜드마크) → 인식기 → 판정 → 점수

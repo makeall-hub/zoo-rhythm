@@ -8,6 +8,9 @@ export const DEFAULT_SETTINGS = {
   difficulty: 'normal',    // easy | normal | hard
   turnNotes: true,         // 보통·어려움의 '한 바퀴 돌기' 노트 (현장 인식이 불안하면 끄기)
   latencyMs: 0,            // 카메라/동작 지연 보정 (+ 이면 입력을 그만큼 이르게 본다)
+  judgeDelayMs: 700,       // 판정 기다림: 노트가 지나간 뒤 이만큼 더 기다렸다가 MISS 확정 (인식이 늦게 도착해도 동작한 순간 기준으로 성공 처리)
+  delegate: 'auto',        // 인식 연산 장치: auto(GPU·CPU 중 빠른 쪽을 한 번 재서 고름) | GPU | CPU
+  delegateAuto: '',        // auto 가 고른 결과 (GPU | CPU, 비어 있으면 아직 안 잼)
   model: 'lite',           // lite | full
   detectStrategy: 'strips2', // multi | strips2 | strips3 (poseEngine.js 참고)
   showCamera: true,        // 플레이 중 카메라 미리보기(PiP)

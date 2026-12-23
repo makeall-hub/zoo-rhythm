@@ -21,7 +21,8 @@ export class Judge {
       great: (CONFIG.judge.great * s) / 1000,
       good: (CONFIG.judge.good * s) / 1000,
     };
-    this.margin = CONFIG.judge.lateProcessingMarginMs / 1000;
+    // MISS 확정 전 기다림: 인식 결과가 늦게 도착해도(동작한 순간의 시각으로) 성공 처리할 수 있게
+    this.margin = (o.lateMs ?? CONFIG.judge.lateProcessingMarginMs) / 1000;
     this.onJudge = o.onJudge || (() => {});
     this.onHold = o.onHold || (() => {});
     this.grace = CONFIG.score.holdGraceSec ?? 0.35;

@@ -94,7 +94,7 @@ export class Diagnose {
       gpu: g, lowLatency: !!ctxAttr.desynchronized,
       fps: avg(fps), low1: avg(low), longTasks: longs.length, longMs: longs.reduce((a, b) => a + b, 0), fillMs: fill,
       pose: { on: app.visionState === 'ready', fps: avg(poseF), inferMs: avg(inf), thread: app.pose.threaded ? 'Worker' : '메인 스레드', workerError: app.pose.workerError, delegate: app.pose.delegate, model: app.pose.modelName, strategy: app.pose.strategy },
-      camera: cam, settings: { graphics: st.graphics, cameraRes: st.cameraRes, cameraFps: st.cameraFps, model: st.model, detectStrategy: st.detectStrategy, lowLatency: st.lowLatency, stageDecor: st.stageDecor },
+      camera: cam, settings: { delegate: st.delegate, delegateAuto: st.delegateAuto, judgeDelayMs: st.judgeDelayMs, graphics: st.graphics, cameraRes: st.cameraRes, cameraFps: st.cameraFps, model: st.model, detectStrategy: st.detectStrategy, lowLatency: st.lowLatency, stageDecor: st.stageDecor },
       scene: app.sceneName,
     };
     this.result = r;
@@ -117,6 +117,11 @@ export class Diagnose {
     if (g.software) add('브라우저 하드웨어 가속을 켜 주세요 (설정만으로는 바꿀 수 없음). ' + GPU_HELP, null);
     const poseSlow = r.pose.on && (r.pose.inferMs >= 25 || r.pose.fps < 20);
     const poseVerySlow = r.pose.on && (r.pose.inferMs >= 45 || r.pose.fps < 14);
+    // GPU 가 느린 기기(전자칠판 등)는 CPU 가 더 빠른 경우가 많다: 고정해 둔 장치가 느리면 반대쪽 장치 또는 자동을 권함
+    if (poseSlow && st.delegate === 'GPU') add('인식 연산 장치 → 자동 (GPU·CPU 중 빠른 쪽을 재서 고름)', { delegate: 'auto' });
+    if (poseSlow && st.delegate === 'auto' && r.pose.delegate === 'GPU' && r.pose.inferMs >= 35) add('인식 연산 장치 → CPU (GPU 추론이 느림)', { delegate: 'CPU' });
+    // 인식 결과가 늦게 도착해 성공한 동작이 MISS 가 되지 않도록 판정 기다림 확보
+    if (poseSlow && (st.judgeDelayMs ?? 700) < 700) add('판정 기다림 → 0.7초 (인식이 늦어도 동작한 순간으로 판정)', { judgeDelayMs: 700 });
     if (poseVerySlow) {
       if (st.cameraRes !== '640x360') add('카메라 해상도 → 낮음 640×360', { cameraRes: '640x360' });
       if (st.model !== 'lite') add('인식 모델 → Lite (빠름)', { model: 'lite' });

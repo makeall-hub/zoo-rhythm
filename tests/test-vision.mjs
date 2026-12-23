@@ -175,5 +175,16 @@ for (const T of [0.1, 0.16, 0.2, 0.23]) {          // 카메라 거리(신체 �
   }
 }
 
+// --- 카메라 좌우 반전: 좌표 뒤집기 + 왼쪽/오른쪽 관절 맞바꿈
+{
+  const { flipPose } = await import('../js/vision/inputHub.js');
+  const lm = Array.from({ length: 33 }, (_, i) => ({ x: 0.3 + i * 0.001, y: 0.5, z: 0, visibility: 1 }));
+  lm[15] = { x: 0.2, y: 0.1, z: 0, visibility: 1 }; // 왼손목(15)을 높이 든 상태
+  const f = flipPose(lm);
+  ok(Math.abs(f[16].x - 0.8) < 1e-9 && f[16].y === 0.1, '반전: 왼손목 → 오른손목 자리, x 좌우 뒤집힘');
+  ok(Math.abs(f[0].x - (1 - lm[0].x)) < 1e-9, '반전: 코(0)는 같은 번호, x 만 뒤집힘');
+  ok(flipPose(f).every((p, i) => Math.abs(p.x - lm[i].x) < 1e-9 && p.y === lm[i].y), '반전 두 번 = 원래대로');
+}
+
 console.log(`vision tests: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

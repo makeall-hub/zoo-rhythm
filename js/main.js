@@ -116,7 +116,7 @@ class App {
     this.hub.setAspect(this.camera.aspect);
     try {
       CONFIG.vision.soloLayout = this.settings.soloLayout !== false;
-      if (!(keepEngine && this.pose.landmarker)) await this.pose.init({ model: this.settings.model, strategy: this.settings.detectStrategy, onProgress: (m) => { this.visionMsg = m; } });
+      if (!(keepEngine && this.pose.landmarker)) await this.pose.init({ model: this.settings.model, delegate: this._delegate(), strategy: this.settings.detectStrategy, onProgress: (m) => { this.visionMsg = m; } });
       this.pose.start(this.camera.video, (r) => this.hub.onPose(r));
       this.visionState = 'ready';
       this.visionMsg = `인식 준비 완료 (${this.pose.delegate}, ${this.pose.modelName}, ${this.pose.strategy}, ${this.pose.source}, ${this.pose.threaded ? 'Worker' : '메인 스레드'})`;
@@ -127,13 +127,51 @@ class App {
     }
   }
 
+  /** 인식 연산 장치: 설정값, 자동이면 재서 고른 값 (아직 안 쟀으면 GPU, 그래픽 가속이 꺼진 컴퓨터는 CPU) */
+  _delegate() {
+    const s = this.settings;
+    if (this._dlgOverride) return this._dlgOverride;
+    if (s.delegate === 'GPU' || s.delegate === 'CPU') return s.delegate;
+    if (s.delegateAuto === 'GPU' || s.delegateAuto === 'CPU') return s.delegateAuto;
+    try { if (gpuInfo().software) return 'CPU'; } catch (_) {}
+    return 'GPU';
+  }
+
+  /**
+   * 인식 연산 장치 자동 선택 (처음 한 번, 처음 화면에서만): GPU 추론이 느리면 CPU 로 바꿔 재 보고 빠른 쪽을 저장한다.
+   * 전자칠판처럼 그래픽 칩이 약한 기기는 CPU(XNNPACK) 쪽이 몇 배 빠른 경우가 많다.
+   */
+  _autoDelegate() {
+    const s = this.settings;
+    if (s.delegate !== 'auto' || s.delegateAuto || this.visionState !== 'ready' || this.sceneName !== 'title') return;
+    if ((this.pose._inferHist || []).length < 9) return;
+    const med = this.pose.inferMedian, cur = this.pose.delegate;
+    const done = (d, msg) => {
+      this._dlgOverride = null; this._dlgTrial = null;
+      this.settings.delegateAuto = d; saveSettings(this.settings);
+      if (msg) this.toast(msg, 5000);
+      if (this.pose.delegate !== d) this.reloadModel();
+    };
+    if (!this._dlgTrial) {
+      if (cur !== 'GPU' || med <= 35) return done(cur);         // GPU 가 충분히 빠르거나, 이미 CPU (그래픽 가속 꺼짐 등)
+      this._dlgTrial = { gpuMed: med };
+      this._dlgOverride = 'CPU';
+      this.reloadModel();
+      return;
+    }
+    if (cur !== 'CPU') return; // 아직 CPU 로 바뀌는 중
+    const g = this._dlgTrial.gpuMed;
+    if (med < g * 0.85) done('CPU', `인식 장치 자동 선택: CPU (한 번 인식 ${g.toFixed(0)}ms → ${med.toFixed(0)}ms)`);
+    else done('GPU', `인식 장치 자동 선택: GPU (GPU ${g.toFixed(0)}ms · CPU ${med.toFixed(0)}ms)`);
+  }
+
   async reloadModel() {
     if (this.visionState !== 'ready') return this.startVision();
     this.pose.stop();
     this.visionState = 'loading';
     try {
       CONFIG.vision.soloLayout = this.settings.soloLayout !== false;
-      await this.pose.init({ model: this.settings.model, strategy: this.settings.detectStrategy, onProgress: (m) => { this.visionMsg = m; } });
+      await this.pose.init({ model: this.settings.model, delegate: this._delegate(), strategy: this.settings.detectStrategy, onProgress: (m) => { this.visionMsg = m; } });
       this.hub.tracker.reset();
       this.pose.start(this.camera.video, (r) => this.hub.onPose(r));
       this.visionState = 'ready';
@@ -159,6 +197,7 @@ class App {
     if (k === 'musicVolume' || k === 'sfxVolume') this.audio?.setVolumes(this.settings.musicVolume, this.settings.sfxVolume);
     if (k === 'sensitivity') this.hub.setSensitivity(v);
     if (k === 'model' || k === 'detectStrategy' || k === 'soloLayout') this.reloadModel();
+    if (k === 'delegate') { this.settings.delegateAuto = ''; this._dlgTrial = null; this._dlgOverride = null; saveSettings(this.settings); this.reloadModel(); }
     if (k === 'cameraFlip') { this.hub.flip = !!v; this.hub.tracker.reset(); this.toast(v ? '카메라 좌우 반전 켬' : '카메라 좌우 반전 끔', 2500); }
     if ((k === 'cameraRes' || k === 'cameraFps') && this.camera.status === 'on') {
       clearTimeout(this._camT); this._camT = setTimeout(() => this.restartCamera(), 80); // 연달아 바꾸면 한 번만 재시작
@@ -238,6 +277,9 @@ class App {
       const N = this.sceneName === 'play' ? this.scene?.N : 0;
       this.pose.updateLayout(conf, N ? (N === 1 ? 'solo' : 'strips') : null);
     }
+    // 플레이 인원이 정해지면 한 번에 찾을 최대 인원을 줄여 추론을 가볍게 (혼자면 1명)
+    if (this.visionState === 'ready') this.pose.setPlayers(this.hub.mode === 'locked' ? this.hub.numLocked || 0 : 0);
+    this._autoDelegate();
     this.perf.tick(now, { scene: this.sceneName, ...this._perfMeta() });
     this.conductor?.tick();
     this._autoQuality(dt);

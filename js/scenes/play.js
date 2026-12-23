@@ -51,6 +51,7 @@ export class PlayScene {
     });
     this.judge = new Judge(this.chart.notesBySlot, {
       windowScale: CONFIG.difficulty[this.diff].windowScale,
+      lateMs: this.demo ? CONFIG.judge.lateProcessingMarginMs : (app.settings.judgeDelayMs ?? 700),
       onJudge: (n, j, err, info) => this._onJudge(n, j, err, info),
       onHold: (n, ok, frac) => this._onHold(n, ok, frac),
       isAway: (slot) => app.hub.isSlotAway(slot, performance.now()),
@@ -335,13 +336,13 @@ export class PlayScene {
     this._quitUI(ctx); // 닫기 버튼·확인 창은 맨 위에 (구간 안내·카운트다운보다 위)
   }
 
-  /** 플레이 중 닫기: 버튼 → 확인 창 (터치 화면에서 실수로 눌려도 바로 끝나지 않게, 6초 안에 고르지 않으면 닫힘) */
+  /** 플레이 중 닫기 (오른쪽 아래 · 오른쪽 위는 카메라 미리보기): 버튼 → 확인 창 (터치 화면에서 실수로 눌려도 바로 끝나지 않게, 6초 안에 고르지 않으면 닫힘) */
   _quitUI(ctx) {
     const app = this.app;
     if (this.finished) return;
     const asking = this.quitAsk && performance.now() - this.quitAsk < 6000;
     if (!asking) this.quitAsk = 0;
-    app.button('quit', W - 220, 30, 190, 70, '✕ 닫기', () => { this.quitAsk = performance.now(); app.sfx.select(); }, { color: '#ff7ab8', size: 28 });
+    app.button('quit', W - 206, 1012, 186, 58, '✕ 닫기', () => { this.quitAsk = performance.now(); app.sfx.select(); }, { color: '#ff7ab8', size: 28 });
     if (!asking) return;
     ctx.save();
     ctx.fillStyle = 'rgba(10,2,25,0.6)'; ctx.fillRect(0, 0, W, 1080);

@@ -12,6 +12,8 @@
 'use strict';
 
 let instances = []; // [{ lm, strip, canvas, ctx }]
+let busy = null;     // numPoses 바꾸는 중이면 그 Promise (끝날 때까지 프레임 처리 대기)
+let delegate = 'GPU';
 
 function torsoCenterX(lm) {
   let s = 0, n = 0;
@@ -34,9 +36,10 @@ async function init(m) {
   const buf = new Uint8Array(m.model);
   const soloBuf = m.soloModel ? new Uint8Array(m.soloModel) : buf;
   const c = m.conf;
+  delegate = m.delegate || 'GPU';
   for (const strip of m.strips) {
-    const lm = await lib.PoseLandmarker.createFromOptions(fileset, {
-      baseOptions: { modelAssetBuffer: strip.solo ? soloBuf : buf, delegate: m.delegate },
+    const make = (dlg) => lib.PoseLandmarker.createFromOptions(fileset, {
+      baseOptions: { modelAssetBuffer: strip.solo ? soloBuf : buf, delegate: dlg },
       runningMode: 'VIDEO',
       numPoses: strip.numPoses,
       minPoseDetectionConfidence: c.minPoseDetectionConfidence,
@@ -44,6 +47,9 @@ async function init(m) {
       minTrackingConfidence: c.minTrackingConfidence,
       outputSegmentationMasks: false,
     });
+    let lm;
+    try { lm = await make(delegate); }
+    catch (e) { if (delegate === 'CPU') throw e; delegate = 'CPU'; lm = await make(delegate); } // GPU 를 못 쓰면 CPU 로
     const multi = m.strips.length > 1 && !strip.solo;
     const canvas = multi ? new OffscreenCanvas(1, 1) : null;
     instances.push({ lm, strip, canvas, ctx: null });
@@ -78,9 +84,15 @@ function detect(source, ts, layout) {
 self.onmessage = async (e) => {
   const m = e.data;
   if (m.type === 'init') {
-    try { await init(m); self.postMessage({ type: 'ready', delegate: m.delegate }); }
+    try { await init(m); self.postMessage({ type: 'ready', delegate }); }
     catch (err) { self.postMessage({ type: 'error', msg: String((err && err.message) || err) }); }
+  } else if (m.type === 'opts') {
+    // 플레이 인원에 맞춰 numPoses 변경 (poseEngine.setPlayers)
+    busy = Promise.all(instances.map((it, i) => (m.numPoses[i] ? it.lm.setOptions({ numPoses: m.numPoses[i] }) : null)))
+      .catch((err) => console.warn('[poseWorker] numPoses 변경 실패', err))
+      .finally(() => { busy = null; });
   } else if (m.type === 'frame') {
+    if (busy) await busy;
     const t0 = performance.now();
     try {
       const landmarks = detect(m.frame, m.ts, m.layout);

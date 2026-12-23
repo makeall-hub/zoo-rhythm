@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head><meta charset="utf-8"><title>자세 인식 속도 비교</title></head>
+<body style="background:#222;color:#eee;font-family:monospace">
+<p>모델·연산 장치·최대 인원·입력 크기에 따른 MediaPipe 추론 시간 비교 (node server.cjs 후 열기). ?cfg=lite,CPU,1,640 처럼 하나만 볼 수도 있음</p>
+<canvas id="c" width="1280" height="720"></canvas>
+<pre id="out">실행 중…</pre>
+<script type="module">
+import { drawCritter, CAST } from '../js/render/rig.js';
+const lib = await import('../vendor/mediapipe/vision_bundle.mjs');
+const fileset = await lib.FilesetResolver.forVisionTasks('../vendor/mediapipe/wasm');
+const c = document.getElementById('c'), x = c.getContext('2d');
+const out = document.getElementById('out');
+const log = (s) => { out.textContent += '\n' + s; };
+const models = {};
+for (const m of ['lite', 'full']) models[m] = new Uint8Array(await (await fetch(`../models/pose_landmarker_${m}.task`)).arrayBuffer());
+function frame(i) {
+  x.fillStyle = '#dfe6ee'; x.fillRect(0, 0, 1280, 720);
+  const a = 0.6 + Math.sin(i * 0.3) * 0.6;
+  const pose = { arms: { L: { a1: a, a2: a * 0.5 }, R: { a1: 1.2 - a * 0.3, a2: 0.4 } }, legs: { L: 0, R: (i % 10) / 20 }, bob: 0, expr: 'normal' };
+  drawCritter(x, CAST.otter, pose, 640, 690, 3, i / 30);
+}
+const small = document.createElement('canvas'), sx = small.getContext('2d');
+const q = new URLSearchParams(location.search).get('cfg');
+const cfgs = q ? [q.split(',')] : [
+  ['lite', 'GPU', 4, 1280], ['lite', 'GPU', 1, 1280], ['lite', 'CPU', 4, 1280], ['lite', 'CPU', 1, 1280], ['lite', 'CPU', 1, 640],
+  ['full', 'GPU', 4, 1280], ['full', 'CPU', 4, 1280], ['full', 'CPU', 1, 1280], ['full', 'CPU', 1, 640],
+];
+const res = [];
+let ts = 1000;
+for (const [m, dlg, np, w] of cfgs) {
+  const lm = await lib.PoseLandmarker.createFromOptions(fileset, { baseOptions: { modelAssetBuffer: models[m], delegate: dlg }, runningMode: 'VIDEO', numPoses: +np, outputSegmentationMasks: false });
+  const t = []; let found = 0;
+  for (let i = 0; i < 28; i++) {
+    frame(i);
+    let src = c;
+    if (+w !== 1280) { small.width = +w; small.height = Math.round(+w * 9 / 16); sx.drawImage(c, 0, 0, small.width, small.height); src = small; }
+    const t0 = performance.now();
+    const r = lm.detectForVideo(src, ts += 33);
+    if (i >= 6) { t.push(performance.now() - t0); found += r.landmarks.length; }
+  }
+  lm.close();
+  t.sort((a, b) => a - b);
+  const row = { model: m, delegate: dlg, numPoses: +np, input: +w, medianMs: +t[t.length >> 1].toFixed(1), poses: +(found / t.length).toFixed(2) };
+  res.push(row); log(JSON.stringify(row));
+}
+window.__result = res;
+</script>
+</body>
+</html>

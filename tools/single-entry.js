@@ -19,6 +19,8 @@ globalThis.__ZR_EMBED__ = {
   model: (name) => bytes(`zr-model-${name}`),
   loaderBytes: () => bytes('zr-loader'),
   wasmBytes: () => bytes('zr-wasm'),
+  // 곡 음원: songs/audio/xxx.mp3 → 데이터 블록 zr-audio-xxx
+  audio: (url) => { const m = /([^/]+)\.mp3$/.exec(url || ''); return m ? bytes(`zr-audio-${m[1]}`) : null; },
   workerUrl: () => (cache.worker ||= URL.createObjectURL(new Blob([bytes('zr-worker')], { type: 'text/javascript' }))),
 };
 

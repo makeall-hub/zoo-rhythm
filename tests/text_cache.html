@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>글자 캐시 검증</title>
+<link rel="stylesheet" href="../css/style.css"></head>
+<body style="background:#222;color:#eee;font-family:monospace"><pre id="out">실행 중…</pre>
+<script type="module">
+// 글자 캐시(그림 재사용)와 직접 그리기의 결과를 비교: 글자 무게중심 위치 차이(px)와 밝기 차이
+import { text, neonText, setTextCache } from '../js/render/draw.js';
+await document.fonts.ready; await new Promise((r) => setTimeout(r, 300));
+const CASES = [
+  ['PERFECT', { size: 64, color: '#ffd23e', stroke: '#14062b', strokeW: 10, weight: 900 }],
+  ['2,280', { size: 26, color: '#fff', align: 'right', weight: 400, stroke: '#26173d', strokeW: 5 }],
+  ['P1', { size: 28, color: '#26173d', weight: 400 }],
+  ['3 COMBO', { size: 44, color: '#fff', weight: 800 }],
+  ['남은 시간', { size: 22, color: '#cfc', align: 'left', base: 'top' }],
+  ['클리어까지 13%', { size: 30, color: '#fff', base: 'alphabetic', maxW: 150 }],
+  ['3', { size: 200, color: '#fff', weight: 900, neon: true }],
+];
+const out = []; let worst = 0;
+for (const scale of [1, 1.25, 0.7]) for (const [str, o] of CASES) {
+  const shot = (cache) => {
+    setTextCache(cache);
+    const c = document.createElement('canvas'); c.width = 900; c.height = 400; const x = c.getContext('2d');
+    x.setTransform(scale, 0, 0, scale, 0, 0);
+    (o.neon ? neonText : text)(x, str, 300, 160, o);
+    return x.getImageData(0, 0, 900, 400).data;
+  };
+  const A = shot(false), B = shot(true);
+  const cen = (D) => { let sx = 0, sy = 0, sw = 0; for (let i = 3, p = 0; i < D.length; i += 4, p++) { const w = D[i]; if (w) { sx += (p % 900) * w; sy += Math.floor(p / 900) * w; sw += w; } } return [sx / sw, sy / sw, sw]; };
+  const [ax, ay, aw] = cen(A), [bx, by, bw] = cen(B);
+  const d = Math.hypot(ax - bx, ay - by); worst = Math.max(worst, d);
+  out.push(`${('x' + scale).padEnd(6)} ${str.padEnd(10)} 위치차 ${d.toFixed(2)}px  잉크량비 ${(bw / aw).toFixed(3)}`);
+}
+document.getElementById('out').textContent = out.join('\n') + `\n최대 위치 차이 ${worst.toFixed(2)}px`;
+window.__result = { worst };
+</script></body></html>
