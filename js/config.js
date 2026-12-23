@@ -13,7 +13,7 @@ export const CONFIG = {
     resultAutoSec: 25,   // 결과 화면 → 자동으로 처음 화면
   },
   vision: {
-    maxPlayers: 4,
+    maxPlayers: 3,                // 한 번에 참여할 수 있는 최대 인원
     numPoses: 4,                 // MediaPipe PoseLandmarker 다중 인물 수
     model: 'lite',               // 'lite' | 'full'  (설정에서 변경)
     localModelPath: 'models/pose_landmarker_{m}.task',   // 프로젝트 루트 기준
@@ -22,7 +22,9 @@ export const CONFIG = {
     localWasmPath: 'vendor/mediapipe/wasm',
     localWorkerLibPath: 'vendor/mediapipe/vision_bundle.js', // Worker 용 IIFE 번들 (@mediapipe/tasks-vision 1.2.3 공식 배포본)
     soloLayout: true,            // 혼자(1명)일 때 화면을 나누지 않고 전체 화면을 한 번에 검출 (2구역 경계에 서서 몸이 잘리는 문제 방지)
-    soloModel: 'full',           // 혼자용 검출에 쓸 모델 (Lite 2구역 2회 대신 Full 1회라 부담 비슷)
+    soloModel: null,             // 혼자용 검출 모델 (null = 설정의 '인식 모델'과 같게 · 기본 Lite. 예전 Full 고정은 추론이 ~1.4배 느렸음)
+    inferMaxH: 360,              // 전체 화면 검출(혼자·전체 1장) 때 인식에 넣는 영상 높이 상한 (640×360). 모델 입력이 256px 이라 가까이 선 사람은 차이 거의 없음
+    stripMaxH: 540,              // 구역 검출 때 구역 영상 높이 상한 (예전 720)
     useWorker: true,             // 자세 인식을 별도 스레드(Worker)에서 실행 (실패 시 자동으로 메인 스레드). 주소에 ?worker=0 이면 끔
     remoteLibPath: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/vision_bundle.mjs',
     remoteWasmPath: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/wasm',
@@ -57,7 +59,7 @@ export const CONFIG = {
 
   judge: {
     // 초기 설계값 (ms). 난이도별 배율은 difficulty 에서 적용
-    perfect: 100, great: 200, good: 350,
+    perfect: 120, great: 240, good: 420, // 성공 인정 범위 (2026-12-23 약 20% 넓힘, 예전 100·200·350)
     turnWindowScale: 1.8,        // 턴은 0.8~1.2초 걸리는 큰 동작이라 판정 창을 넓게 (완료 순간 기준)
     lateProcessingMarginMs: 180, // 카메라 처리 지연을 고려해 MISS 확정을 늦추는 여유
   },

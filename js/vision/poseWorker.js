@@ -57,7 +57,7 @@ async function init(m) {
 }
 
 /** poseEngine.js 의 detect 와 같은 계산 (혼자 모드: 전체 화면 1회 / 구역 모드: 구역별 검출 → 전체 화면 좌표로 변환, 몸 중심 구역만 채택) */
-function detect(source, ts, layout) {
+function detect(source, ts, layout, stripMaxH = 720) {
   const solo = instances.find((i) => i.strip.solo);
   if (solo && layout === 'solo') return solo.lm.detectForVideo(source, ts).landmarks;
   const list = instances.filter((i) => !i.strip.solo);
@@ -67,7 +67,7 @@ function detect(source, ts, layout) {
   for (const it of list) {
     const { x0, x1, core } = it.strip;
     const srcW = (x1 - x0) * sw;
-    const scale = Math.min(1, 720 / sh);
+    const scale = Math.min(1, stripMaxH / sh);
     const cw = Math.round(srcW * scale), ch = Math.round(sh * scale);
     if (it.canvas.width !== cw || it.canvas.height !== ch || !it.ctx) { it.canvas.width = cw; it.canvas.height = ch; it.ctx = it.canvas.getContext('2d', { willReadFrequently: false }); }
     it.ctx.drawImage(source, x0 * sw, 0, srcW, sh, 0, 0, cw, ch);
@@ -95,7 +95,7 @@ self.onmessage = async (e) => {
     if (busy) await busy;
     const t0 = performance.now();
     try {
-      const landmarks = detect(m.frame, m.ts, m.layout);
+      const landmarks = detect(m.frame, m.ts, m.layout, m.stripMaxH || 720);
       // 랜드마크를 일반 객체로 복사 (구조화 복제 대상)
       const plain = landmarks.map((pose) => pose.map((p) => ({ x: p.x, y: p.y, z: p.z, visibility: p.visibility, presence: p.presence })));
       self.postMessage({ type: 'result', id: m.id, landmarks: plain, inferMs: performance.now() - t0 });

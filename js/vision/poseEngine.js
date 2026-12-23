@@ -21,7 +21,7 @@ const fromRoot = (p) => new URL(p, ROOT).href;
 const EMBED = () => globalThis.__ZR_EMBED__ || null;
 
 export const STRATEGIES = {
-  multi: [{ x0: 0, x1: 1, core: [0, 1], numPoses: 4 }],
+  multi: [{ x0: 0, x1: 1, core: [0, 1], numPoses: 3 }],
   strips2: [{ x0: 0, x1: 0.65, core: [0, 0.5], numPoses: 2 }, { x0: 0.35, x1: 1, core: [0.5, 1], numPoses: 2 }],
   strips3: [
     { x0: 0, x1: 0.45, core: [0, 0.3625], numPoses: 2 },
@@ -33,7 +33,7 @@ export const STRATEGIES = {
 // 혼자(1명)일 때 쓰는 전체 화면 검출기. 2구역 방식은 화면 가운데(구역 경계)에 선 사람의 몸·팔이 잘리고
 // 프레임마다 다른 구역 결과가 번갈아 쓰여 인식이 흔들리므로, 1명일 때는 화면 전체를 정확한 모델로 한 번 검출한다
 // (Lite 2구역 2회 대신 Full 전체 1회라 부담은 비슷).
-const SOLO_STRIP = { x0: 0, x1: 1, core: [0, 1], numPoses: 4, solo: true };
+const SOLO_STRIP = { x0: 0, x1: 1, core: [0, 1], numPoses: 3, solo: true }; // 최대 참가 3명
 
 /** 검출 전략의 구역 목록 (+ 여러 구역이면 혼자용 전체 화면 검출기 추가) */
 export function stripsFor(strategy) {
@@ -235,20 +235,32 @@ export class PoseEngine {
     return true;
   }
 
+  /** 전체 화면 검출용으로 영상을 inferMaxH 높이로 줄인 캔버스 (작으면 그대로). 좌표는 0~1 정규화라 변환 불필요 */
+  _small(source) {
+    const sw = source.videoWidth || source.width, sh = source.videoHeight || source.height;
+    const H = CONFIG.vision.inferMaxH;
+    if (!H || !sh || sh <= H) return source;
+    const c = (this._smallCv ||= document.createElement('canvas'));
+    const w = Math.round((sw * H) / sh);
+    if (c.width !== w || c.height !== H) { c.width = w; c.height = H; this._smallCtx = c.getContext('2d'); }
+    this._smallCtx.drawImage(source, 0, 0, w, H);
+    return c;
+  }
+
   /** 한 프레임 추론 → 전체 화면 기준 정규화 좌표의 포즈 목록 */
   detect(source, tMs, layout = 'strips') {
     const ts = Math.max(this._lastTs + 1, Math.round(tMs ?? performance.now()));
     this._lastTs = ts;
     const solo = this.instances.find((i) => i.strip.solo);
-    if (solo && layout === 'solo') return { landmarks: solo.lm.detectForVideo(source, ts).landmarks };
+    if (solo && layout === 'solo') return { landmarks: solo.lm.detectForVideo(this._small(source), ts).landmarks };
     const list = this.instances.filter((i) => !i.strip.solo);
-    if (list.length === 1) return { landmarks: list[0].lm.detectForVideo(source, ts).landmarks };
+    if (list.length === 1) return { landmarks: list[0].lm.detectForVideo(this._small(source), ts).landmarks };
     const sw = source.videoWidth || source.width, sh = source.videoHeight || source.height;
     const out = [];
     for (const it of list) {
       const { x0, x1, core } = it.strip;
       const srcW = (x1 - x0) * sw;
-      const scale = Math.min(1, 720 / sh);
+      const scale = Math.min(1, (CONFIG.vision.stripMaxH || 720) / sh);
       const cw = Math.round(srcW * scale), ch = Math.round(sh * scale);
       if (it.canvas.width !== cw || it.canvas.height !== ch) { it.canvas.width = cw; it.canvas.height = ch; it.ctx = it.canvas.getContext('2d', { willReadFrequently: false }); }
       it.ctx.drawImage(source, x0 * sw, 0, srcW, sh, 0, 0, cw, ch);
@@ -379,11 +391,18 @@ export class PoseEngine {
       const id = nextId++;
       inflight = { id, capT, perfNow };
       try {
-        let frame;
-        if (typeof VideoFrame !== 'undefined') { try { frame = new VideoFrame(video, { timestamp: Math.round(perfNow * 1000) }); } catch (_) { frame = null; } }
+        const layout = this._frameLayout();
+        // 전체 화면 검출(혼자·전체 1장)은 작게 줄인 영상만 넘긴다 (Worker 의 영상 변환·복사 비용 감소). 구역 검출은 Worker 가 구역별로 줄임
+        const full = layout === 'solo' || this.instances.filter((i) => !i.strip.solo).length === 1;
+        const H = CONFIG.vision.inferMaxH, vh = video.videoHeight;
+        let frame = null;
+        if (full && H && vh > H) {
+          try { frame = await createImageBitmap(video, { resizeWidth: Math.round((video.videoWidth * H) / vh), resizeHeight: H, resizeQuality: 'low' }); } catch (_) { frame = null; }
+        }
+        if (!frame && typeof VideoFrame !== 'undefined') { try { frame = new VideoFrame(video, { timestamp: Math.round(perfNow * 1000) }); } catch (_) { frame = null; } }
         if (!frame) frame = await createImageBitmap(video);
         if (!this.running || gen !== this._gen) { frame.close(); inflight = null; return; }
-        w.postMessage({ type: 'frame', id, frame, ts, layout: this._frameLayout() }, [frame]);
+        w.postMessage({ type: 'frame', id, frame, ts, layout, stripMaxH: CONFIG.vision.stripMaxH }, [frame]);
       } catch (e) {
         inflight = null;
         console.warn('[PoseEngine] 프레임 전달 실패', e);

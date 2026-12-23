@@ -27,7 +27,7 @@ export class PlayScene {
     this.demo = demo;
     // 데모(사람 없을 때 자동 공연)는 곡을 번갈아 보여 준다
     if (demo && app.songs?.length > 1) app.song = app.songs[(app.songs.indexOf(app.song) + 1) % app.songs.length];
-    this.N = demo ? (bots || 2 + Math.floor(Math.random() * 3)) : (players || app.hub.numLocked || 1);
+    this.N = demo ? (bots || 2 + Math.floor(Math.random() * (CONFIG.vision.maxPlayers - 1))) : (players || app.hub.numLocked || 1);
     this.diff = S.difficulty;
     const ratio = { solo: S.coopSolo, unison: S.coopUnison, role: S.coopRole };
     this.chart = compileChart(app.song, { players: this.N, difficulty: this.diff, ratio, turns: S.turnNotes !== false, seed: demo ? Math.floor(Math.random() * 1e6) : undefined });

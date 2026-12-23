@@ -135,8 +135,9 @@ export class ReadyScene {
 
     // 하단: 슬롯 카드
     const present = slots.filter((s) => s.trackId !== null);
-    for (let i = 0; i < 4; i++) {
-      const s = slots[i], x = 160 + i * 410, y = 810;
+    const MAXP = CONFIG.vision.maxPlayers; // 최대 3명: 가운데 정렬
+    for (let i = 0; i < MAXP; i++) {
+      const s = slots[i], x = 960 - (MAXP * 410 - 30) / 2 + i * 410, y = 810;
       const col = CONFIG.playerColors[i];
       rrect(ctx, x, y, 380, 150, 26);
       ctx.fillStyle = s.trackId !== null ? 'rgba(50,12,76,0.92)' : 'rgba(40,10,62,0.5)'; ctx.fill();

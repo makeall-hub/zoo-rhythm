@@ -229,12 +229,15 @@ export class FileMusic {
     return new FileMusic(engine, await FileMusic.decode(engine, a.url), a.offsetSec || 0);
   }
 
-  /** startCtx: 곡 시간 0(0마디)이 울릴 오디오 시각. 파일 앞부분(offsetSec)만큼 먼저 재생을 시작한다 */
+  /**
+   * startCtx: 곡 시간 0 이 울릴 오디오 시각 = 음원 파일 0초.
+   * (첫 마디 위치 offsetSec 은 TempoMap 이 이미 노트 시각에 더해 두므로 여기서 또 당기면 노트가 offsetSec 만큼 늦게 도착한다)
+   */
   start(startCtx) {
     const c = this.e.ctx;
     this.g = c.createGain(); this.g.connect(this.e.music);
     this.src = c.createBufferSource(); this.src.buffer = this.buffer; this.src.connect(this.g);
-    const when = startCtx - this.offset;
+    const when = startCtx;
     if (when >= c.currentTime) this.src.start(when);
     else this.src.start(c.currentTime, Math.min(this.buffer.duration, c.currentTime - when));
   }

@@ -13,7 +13,7 @@ const FIELDS = [
   { k: 'musicMode', label: '음악 모드', type: 'select', options: [['music', '축제 음악'], ['metronome', '박자 테스트 (메트로놈)']] },
   { k: 'model', label: '인식 모델', type: 'select', options: [['lite', 'Lite (빠름, 권장)'], ['full', 'Full (정확, 느림)']] },
   { k: 'delegate', label: '인식 연산 장치', type: 'select', options: [['auto', '자동 (GPU·CPU 중 빠른 쪽, 권장)'], ['GPU', 'GPU (그래픽 카드)'], ['CPU', 'CPU']] },
-  { k: 'detectStrategy', label: '다중 인물 검출 방식', type: 'select', options: [['strips2', '2구역 (기본 · 멀리 선 4명)'], ['strips3', '3구역 (최대 검출 · 느림)'], ['multi', '전체 1장 (가장 빠름)']] },
+  { k: 'detectStrategy', label: '다중 인물 검출 방식', type: 'select', options: [['strips2', '2구역 (기본 · 멀리 선 3명)'], ['strips3', '3구역 (최대 검출 · 느림)'], ['multi', '전체 1장 (가장 빠름)']] },
   { k: 'cameraFlip', label: '카메라 좌우 반전 (왼팔·오른팔이 반대로 인식되면 켜기)', type: 'check' },
   { k: 'cameraRes', label: '카메라 해상도 (낮을수록 가벼움)', type: 'select', options: [['1280x720', '고화질 1280×720'], ['960x540', '중간 960×540'], ['640x360', '낮음 640×360']] },
   { k: 'cameraFps', label: '카메라 초당 프레임', type: 'select', options: [['30', '30 (기본)'], ['24', '24'], ['20', '20 (가벼움)']] },
