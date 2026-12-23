@@ -9,9 +9,10 @@ import { PoseEngine } from './vision/poseEngine.js';
 import { InputHub } from './vision/inputHub.js';
 import { Stage, W, H } from './render/stage.js';
 import { text, rrect } from './render/draw.js';
-import SONG from '../songs/festival.js';
+import SONG_LIST from '../songs/index.js';
 import { TitleScene } from './scenes/title.js';
 import { ReadyScene } from './scenes/ready.js';
+import { SelectScene } from './scenes/select.js';
 import { TutorialScene } from './scenes/tutorial.js';
 import { PlayScene } from './scenes/play.js';
 import { ResultScene } from './scenes/result.js';
@@ -20,6 +21,8 @@ import { panelFill } from './render/draw.js';
 import { SettingsPanel } from './settingsPanel.js';
 import { buildAllHD } from './render/hd/cast.js';
 import { PerfMonitor } from './core/perf.js';
+import { Diagnose } from './diagnose.js';
+import { gpuInfo } from './core/gpu.js';
 
 // 그래픽 자동 조절 사다리: 화질에 거의 영향이 없는 것부터 낮춘다
 //  res = 화면 배율 상한 (고해상도 화면에서만 차이), q = 무대 효과 품질
@@ -35,10 +38,12 @@ class App {
   constructor() {
     this.params = new URLSearchParams(location.search);
     this.canvas = document.getElementById('game');
-    this.ctx = this.canvas.getContext('2d', { alpha: false });
+    // 그래픽 가속: alpha:false(불투명 캔버스) + 저지연(desynchronized) 옵션 — 화면 합성 단계를 줄여 지연·부담 감소
+    this.ctx = this.canvas.getContext('2d', { alpha: false, desynchronized: !!loadSettings().lowLatency });
     this.settings = loadSettings();
     this.perf = new PerfMonitor();
-    this.song = SONG;
+    this.songs = SONG_LIST;
+    this.song = SONG_LIST[Math.min(SONG_LIST.length - 1, Math.max(0, loadSettings().lastSong | 0))];
     this.stage = new Stage();
     this.camera = new Camera();
     this.pose = new PoseEngine();
@@ -47,13 +52,16 @@ class App {
     this.visionState = 'off'; // off | loading | ready | error
     this.visionMsg = '';
     this.scenes = {
-      title: new TitleScene(this), ready: new ReadyScene(this), tutorial: new TutorialScene(this),
+      title: new TitleScene(this), ready: new ReadyScene(this), select: new SelectScene(this), tutorial: new TutorialScene(this),
       play: new PlayScene(this), result: new ResultScene(this), calibrate: new CalibrateScene(this),
     };
     this.scene = null;
     this.buttons = [];
     this.fps = 0; this._fpsT = []; this.last = performance.now();
     this.panel = new SettingsPanel(this);
+    this.diag = new Diagnose(this);
+    // 그래픽 가속 확인: 브라우저가 소프트웨어로 그리고 있으면 시작할 때 안내
+    setTimeout(() => { try { if (gpuInfo().software) this.toast('⚠ 그래픽 가속이 꺼져 있어 느릴 수 있어요 · 설정(S) → 속도 진단에서 해결 방법 확인', 12000); } catch (_) {} }, 1500);
     this.resCap = 1.25;
     this._initGfx();
     this._resize();
@@ -98,15 +106,17 @@ class App {
     return { demo: p.get('demo') === '1', bots: +p.get('bots') || 0, fake: p.get('fake') };
   }
 
-  async startVision() {
+  /** @param keepEngine 인식 엔진이 이미 준비돼 있으면 다시 불러오지 않음 (카메라만 바꿀 때) */
+  async startVision({ keepEngine = false } = {}) {
     this.visionState = 'loading';
     this.visionMsg = '카메라 연결 중…';
-    const ok = await this.camera.start(this.settings.cameraId || undefined);
+    const [cw, ch] = String(this.settings.cameraRes || '1280x720').split('x').map(Number);
+    const ok = await this.camera.start(this.settings.cameraId || undefined, { width: cw, height: ch, fps: +this.settings.cameraFps || 30 });
     if (!ok) { this.visionState = 'error'; this.visionMsg = this.camera.error; return; }
     this.hub.setAspect(this.camera.aspect);
     try {
       CONFIG.vision.soloLayout = this.settings.soloLayout !== false;
-      await this.pose.init({ model: this.settings.model, strategy: this.settings.detectStrategy, onProgress: (m) => { this.visionMsg = m; } });
+      if (!(keepEngine && this.pose.landmarker)) await this.pose.init({ model: this.settings.model, strategy: this.settings.detectStrategy, onProgress: (m) => { this.visionMsg = m; } });
       this.pose.start(this.camera.video, (r) => this.hub.onPose(r));
       this.visionState = 'ready';
       this.visionMsg = `인식 준비 완료 (${this.pose.delegate}, ${this.pose.modelName}, ${this.pose.strategy}, ${this.pose.source}, ${this.pose.threaded ? 'Worker' : '메인 스레드'})`;
@@ -130,7 +140,18 @@ class App {
     } catch (e) { this.visionState = 'error'; this.visionMsg = String(e); }
   }
 
-  async restartCamera() { this.pose.stop(); this.camera.stop(); this.hub.tracker.reset(); await this.startVision(); }
+  /** 카메라 다시 연결. 여러 번 연달아 불려도 하나씩 순서대로 처리하고, 마지막 설정으로 끝난다 */
+  async restartCamera({ keepEngine = true } = {}) {
+    if (this._camBusy) { this._camAgain = true; return this._camBusy; }
+    this._camBusy = (async () => {
+      do {
+        this._camAgain = false;
+        this.pose.stop(); this.camera.stop(); this.hub.tracker.reset();
+        await this.startVision({ keepEngine });
+      } while (this._camAgain);
+    })();
+    try { await this._camBusy; } finally { this._camBusy = null; }
+  }
 
   setSetting(k, v) {
     this.settings[k] = v;
@@ -138,6 +159,11 @@ class App {
     if (k === 'musicVolume' || k === 'sfxVolume') this.audio?.setVolumes(this.settings.musicVolume, this.settings.sfxVolume);
     if (k === 'sensitivity') this.hub.setSensitivity(v);
     if (k === 'model' || k === 'detectStrategy' || k === 'soloLayout') this.reloadModel();
+    if (k === 'cameraFlip') { this.hub.flip = !!v; this.hub.tracker.reset(); this.toast(v ? '카메라 좌우 반전 켬' : '카메라 좌우 반전 끔', 2500); }
+    if ((k === 'cameraRes' || k === 'cameraFps') && this.camera.status === 'on') {
+      clearTimeout(this._camT); this._camT = setTimeout(() => this.restartCamera(), 80); // 연달아 바꾸면 한 번만 재시작
+    }
+    if (k === 'lowLatency' && window.confirm('저지연 그래픽 가속은 다시 불러와야 적용됩니다. 지금 다시 불러올까요?')) location.reload();
     if (k === 'graphics') this._initGfx(true);
   }
   resetSettings() { for (const k of Object.keys(DEFAULT_SETTINGS)) this.setSetting(k, DEFAULT_SETTINGS[k]); }
@@ -169,6 +195,9 @@ class App {
     text(ctx, label, x + w / 2, y + h / 2 + 2, { size, color: '#26173d', weight: 400 });
     this.buttons.push({ id, x, y, w, h, onClick });
   }
+
+  /** 보이지 않는 클릭 영역 (카드 등 직접 그린 것을 누를 수 있게) */
+  hitArea(id, x, y, w, h, onClick) { this.buttons.push({ id, x, y, w, h, onClick }); }
 
   _click(e) {
     const r = this.canvas.getBoundingClientRect();
@@ -202,6 +231,7 @@ class App {
     this.fps = this._fpsT.length;
     this.perf.frame(now);
     this.stage.decor = !!this.settings.stageDecor;
+    this.hub.flip = !!this.settings.cameraFlip;
     // 인식 방식: 혼자면 전체 화면, 여럿이면 구역별 (플레이 중에는 참가 인원으로 고정)
     if (this.pose.hasSolo) {
       const conf = this.hub.tracker.tracks.filter((t) => t.confirmed).length;
@@ -232,6 +262,10 @@ class App {
     ctx.restore();
     this.perf.add('overlay', performance.now() - tOver);
   }
+
+  /** 속도 진단 창 열기 (설정 → 속도 진단) */
+  diagnose() { this.diag.open(); }
+  saveSettingsNow() { saveSettings(this.settings); }
 
   _perfMeta() {
     const st = this.pose.stats;

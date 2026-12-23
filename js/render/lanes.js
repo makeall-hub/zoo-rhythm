@@ -5,7 +5,7 @@
 import { CONFIG } from '../config.js';
 import { ACTION_INFO } from '../game/actions.js';
 import { actionIcon, posePicto, drawSkeletonFit } from './icons.js';
-import { rrect, text, hexA, FONT, frostPanel } from './draw.js';
+import { rrect, text, hexA, FONT, frostPanel, cachedRegion } from './draw.js';
 import { drawCritter, CAST, MASCOTS, poseFromActions } from './rig.js';
 import { drawHD, hdReady } from './hd/cast.js';
 import { CAT_PNG, CAT_W, CAT_H } from './catSprite.js';
@@ -101,25 +101,37 @@ export function iconLayout(actions, lane) {
 /** 레인 배경: 원근 트랙 + 박자선 + 판정선 + 헤더 */
 export function drawLaneBase(ctx, lane, color, label, { pulse = 0, sub = '', beatLines = [] } = {}) {
   const { x, w, cx } = lane;
-  ctx.save();
-  frostPanel(ctx, x, LANE_TOP, w, LANE_BOTTOM - LANE_TOP, { r: 26, tint: ['rgba(64,18,96,0.42)', 'rgba(18,4,36,0.74)'] });
-
-  // 트랙 (사다리꼴)
   const hw = (w / 2 - 10), topHw = hw * S_FAR;
   const L = (s) => cx - hw * s, R = (s) => cx + hw * s;
-  ctx.beginPath();
-  ctx.moveTo(cx - topHw, HORIZON_Y); ctx.lineTo(cx + topHw, HORIZON_Y); ctx.lineTo(R(1), JUDGE_Y); ctx.lineTo(L(1), JUDGE_Y); ctx.closePath();
-  const g = ctx.createLinearGradient(0, HORIZON_Y, 0, JUDGE_Y);
-  g.addColorStop(0, 'rgba(16,4,32,0.84)'); g.addColorStop(1, 'rgba(14,4,30,0.95)');
-  ctx.fillStyle = g; ctx.fill();
-  // 왼쪽/오른쪽 줄 색
-  for (const [side, sgn] of [['L', -1], ['R', 1]]) {
-    ctx.beginPath();
-    ctx.moveTo(cx, HORIZON_Y); ctx.lineTo(cx + sgn * topHw, HORIZON_Y); ctx.lineTo(cx + sgn * hw, JUDGE_Y); ctx.lineTo(cx, JUDGE_Y); ctx.closePath();
-    const gg = ctx.createLinearGradient(0, HORIZON_Y, 0, JUDGE_Y);
-    gg.addColorStop(0, hexA(SIDE[side], 0.02)); gg.addColorStop(1, hexA(SIDE[side], 0.16));
-    ctx.fillStyle = gg; ctx.fill();
-  }
+  ctx.save();
+  // 바뀌지 않는 부분(유리판·트랙·레일·가운데 점선·P 표시)은 레인마다 한 장으로 저장해 재사용 (매 프레임 그라디언트 생성 제거)
+  cachedRegion(ctx, `lane:${x}:${w}:${color}:${label}`, x - 8, LANE_TOP - 8, w + 16, LANE_BOTTOM - LANE_TOP + 16, (c) => {
+    frostPanel(c, x, LANE_TOP, w, LANE_BOTTOM - LANE_TOP, { r: 26, tint: ['rgba(64,18,96,0.42)', 'rgba(18,4,36,0.74)'] });
+    // 트랙 (사다리꼴)
+    c.beginPath();
+    c.moveTo(cx - topHw, HORIZON_Y); c.lineTo(cx + topHw, HORIZON_Y); c.lineTo(R(1), JUDGE_Y); c.lineTo(L(1), JUDGE_Y); c.closePath();
+    const g = c.createLinearGradient(0, HORIZON_Y, 0, JUDGE_Y);
+    g.addColorStop(0, 'rgba(16,4,32,0.84)'); g.addColorStop(1, 'rgba(14,4,30,0.95)');
+    c.fillStyle = g; c.fill();
+    // 왼쪽/오른쪽 줄 색
+    for (const [side, sgn] of [['L', -1], ['R', 1]]) {
+      c.beginPath();
+      c.moveTo(cx, HORIZON_Y); c.lineTo(cx + sgn * topHw, HORIZON_Y); c.lineTo(cx + sgn * hw, JUDGE_Y); c.lineTo(cx, JUDGE_Y); c.closePath();
+      const gg = c.createLinearGradient(0, HORIZON_Y, 0, JUDGE_Y);
+      gg.addColorStop(0, hexA(SIDE[side], 0.02)); gg.addColorStop(1, hexA(SIDE[side], 0.16));
+      c.fillStyle = gg; c.fill();
+    }
+    // 가장자리 레일 + 가운데 구분선
+    c.lineWidth = 4;
+    c.strokeStyle = hexA(SIDE.L, 0.8); c.beginPath(); c.moveTo(cx - topHw, HORIZON_Y); c.lineTo(L(1), JUDGE_Y); c.stroke();
+    c.strokeStyle = hexA(SIDE.R, 0.8); c.beginPath(); c.moveTo(cx + topHw, HORIZON_Y); c.lineTo(R(1), JUDGE_Y); c.stroke();
+    c.setLineDash([10, 12]); c.lineWidth = 2; c.strokeStyle = 'rgba(255,255,255,0.25)';
+    c.beginPath(); c.moveTo(cx, HORIZON_Y); c.lineTo(cx, JUDGE_Y); c.stroke(); c.setLineDash([]);
+    // 헤더
+    rrect(c, x + 14, LANE_TOP + 14, 74, 40, 14);
+    c.fillStyle = color; c.fill(); c.lineWidth = 3; c.strokeStyle = '#26173d'; c.stroke();
+    text(c, label, x + 51, LANE_TOP + 35, { size: 28, color: '#26173d', weight: 400 });
+  });
   // 박자선 (다가오는 리듬이 보이도록)
   for (const b of beatLines) {
     const { s, y } = project(b.z);
@@ -127,14 +139,7 @@ export function drawLaneBase(ctx, lane, color, label, { pulse = 0, sub = '', bea
     ctx.lineWidth = b.bar ? 3 * s + 1 : 2 * s + 0.5;
     ctx.beginPath(); ctx.moveTo(L(s), y); ctx.lineTo(R(s), y); ctx.stroke();
   }
-  // 가장자리 레일 + 가운데 구분선
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = hexA(SIDE.L, 0.8); ctx.beginPath(); ctx.moveTo(cx - topHw, HORIZON_Y); ctx.lineTo(L(1), JUDGE_Y); ctx.stroke();
-  ctx.strokeStyle = hexA(SIDE.R, 0.8); ctx.beginPath(); ctx.moveTo(cx + topHw, HORIZON_Y); ctx.lineTo(R(1), JUDGE_Y); ctx.stroke();
-  ctx.setLineDash([10, 12]); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,0.25)';
-  ctx.beginPath(); ctx.moveTo(cx, HORIZON_Y); ctx.lineTo(cx, JUDGE_Y); ctx.stroke(); ctx.setLineDash([]);
-
-  // 판정선: 얼음 결정 라인
+  // 판정선: 얼음 결정 라인 (박자에 맞춰 밝아짐)
   const jg = ctx.createLinearGradient(0, JUDGE_Y - 46, 0, JUDGE_Y + 46);
   jg.addColorStop(0, 'rgba(160,225,255,0)'); jg.addColorStop(0.5, `rgba(180,235,255,${0.22 + pulse * 0.35})`); jg.addColorStop(1, 'rgba(160,225,255,0)');
   ctx.fillStyle = jg; ctx.fillRect(L(1), JUDGE_Y - 46, hw * 2, 92);
@@ -143,11 +148,6 @@ export function drawLaneBase(ctx, lane, color, label, { pulse = 0, sub = '', bea
   ctx.fillStyle = '#eaf8ff'; ctx.globalAlpha = 0.45 + pulse * 0.55; ctx.fillRect(L(1), JUDGE_Y - 2, hw * 2, 4); ctx.globalAlpha = 1;
   ctx.strokeStyle = 'rgba(235,250,255,0.9)'; ctx.lineWidth = 3; ctx.lineCap = 'round';
   for (const sx of [cx - w / 4, cx + w / 4]) snowflake(ctx, sx, JUDGE_Y, 13 + pulse * 4, pulse);
-
-  // 헤더
-  rrect(ctx, x + 14, LANE_TOP + 14, 74, 40, 14);
-  ctx.fillStyle = color; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#26173d'; ctx.stroke();
-  text(ctx, label, x + 51, LANE_TOP + 35, { size: 28, color: '#26173d', weight: 400 });
   if (sub) text(ctx, sub, x + w - 18, LANE_TOP + 35, { size: 26, color: '#fff', align: 'right', weight: 400, stroke: '#26173d', strokeW: 5 });
   ctx.restore();
 }

@@ -13,6 +13,16 @@ function makeSlot(i) {
   return { i, trackId: null, status: 'empty', lm: null, quality: null, active: [], lastSeenT: -1e9, anchorX: null, bound: false, lostSince: null };
 }
 
+// 카메라 좌우 반전 (설정 '카메라 좌우 반전')
+// 전자칠판 카메라 중에는 영상을 이미 거울처럼 뒤집어 보내는 것이 있다. 그러면 인식기의 '왼팔'이 실제로는 오른팔이 되고
+// 플레이어 순서도 반대가 된다. 좌표를 좌우로 뒤집고 왼쪽/오른쪽 관절 번호를 맞바꾸면 뒤집지 않은 영상의 결과와 같아진다.
+const LR_PAIRS = [[1, 4], [2, 5], [3, 6], [7, 8], [9, 10], [11, 12], [13, 14], [15, 16], [17, 18], [19, 20], [21, 22], [23, 24], [25, 26], [27, 28], [29, 30], [31, 32]];
+const LR_SWAP = Array.from({ length: 33 }, (_, i) => i);
+for (const [a, b] of LR_PAIRS) { LR_SWAP[a] = b; LR_SWAP[b] = a; }
+export function flipPose(lm) {
+  return lm.map((_, i) => { const p = lm[LR_SWAP[i]]; return p ? { ...p, x: 1 - p.x } : p; });
+}
+
 export class InputHub {
   constructor({ aspect = 16 / 9, sensitivity = 1 } = {}) {
     this.aspect = aspect;
@@ -52,6 +62,7 @@ export class InputHub {
   // ---------------- 실제 카메라 입력 ----------------
   onPose({ poses, tMs }) {
     this.lastPoseT = tMs;
+    if (this.flip) poses = poses.map(flipPose); // 카메라 반전: 이미 거울처럼 뒤집혀 들어오는 카메라용
     const updated = this.tracker.update(poses, tMs);
     const seen = new Set();
     for (const tr of updated) {

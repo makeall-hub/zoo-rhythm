@@ -18,7 +18,8 @@ export class Camera {
     if (this.onStatus) this.onStatus(status, error);
   }
 
-  async start(deviceId) {
+  /** @param opts { width, height, fps } 요청 해상도·초당 프레임 (기본: config.js) */
+  async start(deviceId, opts = {}) {
     this.stop();
     this._set('starting');
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -27,8 +28,8 @@ export class Camera {
     }
     try {
       const video = {
-        width: { ideal: CONFIG.vision.videoWidth }, height: { ideal: CONFIG.vision.videoHeight },
-        frameRate: { ideal: 30, max: 60 },
+        width: { ideal: opts.width || CONFIG.vision.videoWidth }, height: { ideal: opts.height || CONFIG.vision.videoHeight },
+        frameRate: { ideal: opts.fps || 30, max: Math.max(30, opts.fps || 30) },
       };
       if (deviceId) video.deviceId = { exact: deviceId };
       this.stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
@@ -54,6 +55,13 @@ export class Camera {
       this._set('error', map[e.name] || `카메라 오류: ${e.message || e.name}`);
       return false;
     }
+  }
+
+  /** 카메라가 실제로 보내는 해상도·초당 프레임 (요청과 다를 수 있음) */
+  get actual() {
+    const t = this.stream?.getVideoTracks()[0];
+    const s = t?.getSettings?.() || {};
+    return { width: s.width || this.video.videoWidth || 0, height: s.height || this.video.videoHeight || 0, fps: s.frameRate || 0, label: t?.label || '' };
   }
 
   get aspect() { return (this.video.videoWidth || 16) / (this.video.videoHeight || 9); }

@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.cjs",
-    "test": "node tests/test-vision.mjs && node tests/test-game.mjs",
+    "test": "node tests/test-vision.mjs && node tests/test-game.mjs && node tests/test-game.mjs songs/try-everything.js && node tests/test-game.mjs songs/zoo.js",
     "build": "node tools/build-single.mjs --models=lite,full",
     "build:lite": "node tools/build-single.mjs",
     "build:full": "node tools/build-single.mjs --models=lite,full"

@@ -1,6 +1,8 @@
 // 게임 플레이 (실제 플레이 + 자동 데모 공용)
 // 시간 기준은 오직 Conductor(오디오 시계). 렌더링이 느려져도 노트 위치·판정은 어긋나지 않는다.
 import { CONFIG } from '../config.js';
+import { PLAY_BG } from '../render/playBg.js';
+
 import { W } from '../render/stage.js';
 import { text, neonText, rrect, hexA, easeOut, clamp, frostPanel } from '../render/draw.js';
 import { compileChart } from '../game/chart.js';
@@ -11,6 +13,9 @@ import { VirtualPlayer } from '../vision/virtualPlayers.js';
 import { drawSkeleton } from '../render/icons.js';
 import { drawHoldTail, drawHoldHead, laneLayout, drawLaneBase, drawLaneLive, drawNote, drawNoteHit, iconLayout, project, statusMessage, MODE_STYLE, JUDGE_Y } from '../render/lanes.js';
 
+// 플레이 화면 배경 그림 (모든 구간 공통). 불러오기 전에는 예전 무대 그림
+const playBgImg = typeof Image !== 'undefined' ? Object.assign(new Image(), { src: PLAY_BG }) : null;
+
 const J_COLORS = { PERFECT: '#ffd23e', GREAT: '#3ee8ff', GOOD: '#7dff5a', MISS: '#ff5a7a', AWAY: '#887aa8', HOLD_OK: '#ffd23e', HOLD_FAIL: '#b9a8e8' };
 const J_TEXT = { PERFECT: 'PERFECT', GREAT: 'GREAT', GOOD: 'GOOD', MISS: 'MISS', AWAY: '…', HOLD_OK: '유지 성공!', HOLD_FAIL: '놓쳤어요' };
 
@@ -20,6 +25,8 @@ export class PlayScene {
   enter({ demo = false, players, bots } = {}) {
     const app = this.app, S = app.settings;
     this.demo = demo;
+    // 데모(사람 없을 때 자동 공연)는 곡을 번갈아 보여 준다
+    if (demo && app.songs?.length > 1) app.song = app.songs[(app.songs.indexOf(app.song) + 1) % app.songs.length];
     this.N = demo ? (bots || 2 + Math.floor(Math.random() * 3)) : (players || app.hub.numLocked || 1);
     this.diff = S.difficulty;
     const ratio = { solo: S.coopSolo, unison: S.coopUnison, role: S.coopRole };
@@ -72,7 +79,7 @@ export class PlayScene {
     };
     const song = app.song;
     if (song.audio && S.musicMode !== 'metronome') {
-      FileMusic.load(app.audio, song.audio.url).then(start).catch((e) => {
+      FileMusic.load(app.audio, song.audio).then(start).catch((e) => {
         app.toast(`${e.message} → 합성 음악으로 대체`, 5000);
         start(new SynthMusic(app.audio, song, this.chart.tempo));
       });
@@ -189,7 +196,9 @@ export class PlayScene {
     }
   }
 
-  key(code) { if (code === 'Enter' && this.app.settings.showDebug) { this.finished = true; this.app.go('result', { summary: this.score.summary() }); } }
+  key(code) {
+    if (code === 'Enter' && this.app.settings.showDebug) { this.finished = true; this.app.go('result', { summary: this.score.summary() }); }
+  }
 
   // ---------------- 렌더링 ----------------
   render(ctx, dt, now) {
@@ -198,7 +207,7 @@ export class PlayScene {
     const beat = this.beat ?? 0;
     const gauge = this.score.gauge;
     const intensity = clamp(0.2 + (gauge / 100) * 0.6 + this.lightBoost * 0.15 + (this.sectionIdx === 3 ? 0.1 : 0), 0, 1);
-    app.stage.draw(ctx, { t: now / 1000, beat: Math.max(0, beat), intensity, dt, scene: ['carpet', 'party', 'spot', 'finale'][Math.max(0, this.sectionIdx)], gate: true, busy: this.N >= 3, fwOverlay: true, still: !app.settings.stageMotion });
+    app.stage.draw(ctx, { t: now / 1000, beat: Math.max(0, beat), intensity, dt, scene: ['carpet', 'party', 'spot', 'finale'][Math.max(0, this.sectionIdx)], gate: true, busy: this.N >= 3, fwOverlay: true, bgImage: playBgImg, still: !app.settings.stageMotion });
 
     const ph = beat - Math.floor(beat);
     const pulse = Math.pow(1 - Math.max(0, ph), 4);
@@ -323,6 +332,34 @@ export class PlayScene {
       text(ctx, 'DEMO · 카메라 앞에서 양손을 들면 참가할 수 있어요!', W / 2, 159, { size: 28, color: '#ffffff', weight: 400, stroke: '#26173d', strokeW: 5 });
     }
     app.stage.drawFx(ctx, dt);
+    this._quitUI(ctx); // 닫기 버튼·확인 창은 맨 위에 (구간 안내·카운트다운보다 위)
+  }
+
+  /** 플레이 중 닫기: 버튼 → 확인 창 (터치 화면에서 실수로 눌려도 바로 끝나지 않게, 6초 안에 고르지 않으면 닫힘) */
+  _quitUI(ctx) {
+    const app = this.app;
+    if (this.finished) return;
+    const asking = this.quitAsk && performance.now() - this.quitAsk < 6000;
+    if (!asking) this.quitAsk = 0;
+    app.button('quit', W - 220, 30, 190, 70, '✕ 닫기', () => { this.quitAsk = performance.now(); app.sfx.select(); }, { color: '#ff7ab8', size: 28 });
+    if (!asking) return;
+    ctx.save();
+    ctx.fillStyle = 'rgba(10,2,25,0.6)'; ctx.fillRect(0, 0, W, 1080);
+    frostPanel(ctx, W / 2 - 380, 360, 760, 330, { r: 30, tint: ['rgba(70,24,110,0.96)', 'rgba(24,6,48,0.98)'] });
+    text(ctx, '게임을 끝내고 처음 화면으로 갈까요?', W / 2, 440, { size: 40, color: '#fff', weight: 800, stroke: '#14062b', strokeW: 7 });
+    text(ctx, `${Math.ceil((6000 - (performance.now() - this.quitAsk)) / 1000)}초 뒤 자동으로 계속합니다`, W / 2, 500, { size: 24, color: '#d9ccff' });
+    ctx.restore();
+    app.button('quit-yes', W / 2 - 330, 560, 300, 90, '끝내기', () => this.quit(), { color: '#ff7ab8', size: 34 });
+    app.button('quit-no', W / 2 + 30, 560, 300, 90, '계속하기', () => { this.quitAsk = 0; }, { color: '#7dff9a', size: 34 });
+  }
+
+  /** 게임을 끝내고 처음 화면으로 (음악·시계는 exit() 에서 정리) */
+  quit() {
+    if (this.finished) return;
+    this.finished = true;
+    this.quitAsk = 0;
+    this.app.hub.unlock();
+    this.app.go('title');
   }
 
   _hud(ctx, now, songT) {
@@ -364,7 +401,9 @@ export class PlayScene {
     // 카메라 PiP
     if (app.settings.showCamera && !this.demo && app.camera.status === 'on' && app.camera.video.videoWidth) {
       const r = { x: 1700, y: 10, w: 200, h: 112 };
-      ctx.save(); ctx.translate(r.x + r.w, r.y); ctx.scale(-1, 1); ctx.drawImage(app.camera.video, 0, 0, r.w, r.h); ctx.restore();
+      ctx.save();
+      if (!app.settings.cameraFlip) { ctx.translate(r.x + r.w, r.y); ctx.scale(-1, 1); } else ctx.translate(r.x, r.y); // 반전 카메라는 이미 거울 영상
+      ctx.drawImage(app.camera.video, 0, 0, r.w, r.h); ctx.restore();
       app.hub.slots.forEach((s, i) => { if (i < this.N && s.lm) drawSkeleton(ctx, s.lm, r, { color: CONFIG.playerColors[i], lw: 2, head: false }); });
       ctx.lineWidth = 3; ctx.strokeStyle = '#ff4fd8'; ctx.strokeRect(r.x, r.y, r.w, r.h);
     }

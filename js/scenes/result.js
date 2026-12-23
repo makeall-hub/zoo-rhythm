@@ -101,6 +101,7 @@ export class ResultScene {
     progressRing(ctx, 220, 968, 70, this.hold / 2, '#7dff5a', 9);
     text(ctx, '양손 들고 2초 = 다시 하기', 330, 980, { size: 26, align: 'left', color: '#ffd23e', stroke: '#14062b' });
     text(ctx, `${Math.max(0, Math.ceil(CONFIG.ui.resultAutoSec - this.t))}초 뒤 처음 화면 (다음 참가자)`, 330, 1025, { size: 22, align: 'left', color: '#d9ccff' });
+    app.button('other', W - 880, 975, 260, 72, '다른 곡', () => { this.app.stage.setMood(null, 0); this.app.go(this.app.hub.mode === 'locked' ? 'select' : 'ready', { players: this.app.hub.numLocked }); }, { color: '#3ee8ff' });
     app.button('retry', W - 600, 975, 260, 72, '다시 하기', () => this.retry(), { color: '#ffd23e' });
     app.button('home', W - 320, 975, 260, 72, '처음으로', () => this.home(), { color: '#d9ccff' });
     app.stage.drawFx(ctx, dt);

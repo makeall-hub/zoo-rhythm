@@ -17,13 +17,19 @@ export const TURN_DEFAULTS = {
 
 export class TurnDetector {
   constructor(o = {}) { this.o = { ...TURN_DEFAULTS, ...o }; this.reset(); }
-  reset() { this.hist = []; this.state = 'front'; this.t0 = 0; this.dips = 0; this.flip = false; this.lost = false; this.lastTurn = -99; this.sign = 0; this.signVotes = 0; this.lastSeen = null; this.raw = null; }
+  reset() { this.hist = []; this.state = 'front'; this.t0 = 0; this.dips = 0; this.flip = false; this.lost = false; this.lastTurn = -99; this.sign = 0; this.signVotes = 0; this.lastSeen = null; this.raw = null; this._bSig = null; this._bVal = null; this._bT = -1; }
 
   /** 기준 폭: 최근 baselineSec 동안 |폭| 의 상위 80% 값 (턴 중에는 갱신 안 함) */
   _baseline() {
     if (this.hist.length < 5) return null;
-    const v = this.hist.map((h) => h.w).sort((a, b) => a - b);
-    return v[Math.floor(v.length * 0.8)];
+    // 기준값은 천천히 변하는 값이라 0.2초마다만 다시 계산한다 (매 프레임 정렬 제거).
+    // 기록이 바뀌지 않았으면(턴 도중 등) 지난번 값을 그대로 쓴다.
+    const h = this.hist, last = h[h.length - 1].t, sig = h.length + ':' + h[0].t + ':' + last;
+    if (sig === this._bSig || (this._bVal != null && last - this._bT < 0.2 && last >= this._bT)) return this._bVal;
+    this._bT = last;
+    const v = h.map((e) => e.w).sort((a, b) => a - b);
+    this._bSig = sig;
+    return (this._bVal = v[Math.floor(v.length * 0.8)]);
   }
 
   /**

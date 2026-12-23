@@ -198,19 +198,45 @@ export class SynthMusic {
 }
 
 /** 외부 음원 파일 재생 (song.audio.url) */
+// 한 번 풀어 둔 음원은 기억해 두고 다시 쓴다 (다시 하기·곡 미리듣기에서 기다리지 않게)
+const DECODED = new Map();
+
 export class FileMusic {
-  constructor(engine, buffer) { this.e = engine; this.buffer = buffer; this.src = null; }
-  static async load(engine, url) {
+  /** @param offsetSec 음원 파일에서 0마디(곡 시간 0)가 시작되는 시각 */
+  constructor(engine, buffer, offsetSec = 0) { this.e = engine; this.buffer = buffer; this.offset = offsetSec; this.src = null; }
+
+  /** 음원 데이터: 단일 HTML 이면 내장 데이터, 아니면 파일 */
+  static async _bytes(url) {
+    const E = globalThis.__ZR_EMBED__;
+    const emb = E?.audio?.(url);
+    if (emb) return emb.buffer.slice(emb.byteOffset, emb.byteOffset + emb.byteLength);
     const r = await fetch(url);
     if (!r.ok) throw new Error(`음원 파일을 불러올 수 없습니다: ${url}`);
-    const buf = await engine.ctx.decodeAudioData(await r.arrayBuffer());
-    return new FileMusic(engine, buf);
+    return r.arrayBuffer();
   }
+
+  static async decode(engine, url) {
+    if (!DECODED.has(url)) {
+      const p = FileMusic._bytes(url).then((b) => engine.ctx.decodeAudioData(b));
+      DECODED.set(url, p);
+      p.catch(() => DECODED.delete(url));
+    }
+    return DECODED.get(url);
+  }
+
+  static async load(engine, audio) {
+    const a = typeof audio === 'string' ? { url: audio } : audio;
+    return new FileMusic(engine, await FileMusic.decode(engine, a.url), a.offsetSec || 0);
+  }
+
+  /** startCtx: 곡 시간 0(0마디)이 울릴 오디오 시각. 파일 앞부분(offsetSec)만큼 먼저 재생을 시작한다 */
   start(startCtx) {
     const c = this.e.ctx;
     this.g = c.createGain(); this.g.connect(this.e.music);
     this.src = c.createBufferSource(); this.src.buffer = this.buffer; this.src.connect(this.g);
-    this.src.start(startCtx);
+    const when = startCtx - this.offset;
+    if (when >= c.currentTime) this.src.start(when);
+    else this.src.start(c.currentTime, Math.min(this.buffer.duration, c.currentTime - when));
   }
   stop(fade = 0.3) {
     if (!this.src) return;

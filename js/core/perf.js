@@ -40,7 +40,15 @@ export class PerfMonitor {
   /** 함수 실행 시간 측정 */
   time(name, fn) { const t0 = performance.now(); try { return fn(); } finally { this.add(name, performance.now() - t0); } }
 
+  /** 최근 2초 요약. 정렬이 들어가므로 0.25초마다만 다시 계산 (매 프레임 호출돼도 가볍게) */
   summary() {
+    const now = performance.now();
+    if (this._sum !== undefined && now - this._sumAt < 250) return this._sum;
+    this._sumAt = now;
+    return (this._sum = this._summary());
+  }
+
+  _summary() {
     const f = this.frames;
     if (f.length < 5) return null;
     const dts = f.map((x) => x.dt).sort((a, b) => a - b);

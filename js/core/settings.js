@@ -12,12 +12,17 @@ export const DEFAULT_SETTINGS = {
   detectStrategy: 'strips2', // multi | strips2 | strips3 (poseEngine.js 참고)
   showCamera: true,        // 플레이 중 카메라 미리보기(PiP)
   skipTutorial: false,
+  lastSong: 0,             // 곡 선택 화면에서 마지막으로 고른 곡 (songs/index.js 순서)
   demoIdleSec: 25,         // 사람이 없을 때 데모 시작까지 대기 시간
   debugKeyboard: false,    // 개발용 키보드 입력 (축제 운영 시 OFF)
   coopSolo: 0.4,
   coopUnison: 0.3,
   coopRole: 0.3,
   showDebug: false,
+  cameraFlip: false,       // 카메라 좌우 반전 (카메라가 이미 거울처럼 뒤집힌 영상을 보내 왼팔·오른팔이 반대로 인식될 때 켬)
+  cameraRes: '1280x720',   // 카메라 해상도: 1280x720 | 960x540 | 640x360 (낮을수록 가벼움, 인식은 내부에서 작게 줄여 쓰므로 가까이 서면 차이 적음)
+  cameraFps: 30,           // 카메라 초당 프레임: 30 | 24 | 20
+  lowLatency: false,       // 저지연 그래픽 가속 (desynchronized 캔버스, 다시 불러와야 적용)
   stageDecor: false,       // 무대 장식: 떨어지는 눈·꽃가루·폭죽·무대 캐릭터·관객 (끄면 모든 화면에서 없음, 가벼움)
   stageMotion: false,      // 플레이 중 무대 움직임(눈 파티클·캐릭터·관객 춤). 끄면 정지 그림 한 장으로 그려 가볍다
   soloLayout: true,        // 혼자 플레이 시 전체 화면으로 인식 (poseEngine.js)

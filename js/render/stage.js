@@ -127,6 +127,12 @@ export class Stage {
 
   _drawScene(ctx, name, o, alpha) {
     if (alpha <= 0) return;
+    // 배경 그림을 지정하면(플레이 화면) 모든 장면에서 그 그림 한 장을 쓴다
+    const img = o.bgImage;
+    if (img && img.complete && img.naturalWidth) {
+      ctx.save(); ctx.globalAlpha = alpha; ctx.drawImage(img, 0, 0, W, H); ctx.restore();
+      return;
+    }
     if (!this.decor) {
       // 장식 끔: 무대 장면(배경·스포트라이트·창문 불빛·외벽 눈꽃·빛 안개·보케)을 멈춘 모습 한 장으로 그려 두고 붙인다.
       // 매 프레임 그리기가 화면 1장 붙이기로 줄어든다. 저장할 때는 조명도 원래 해상도로 그려 더 선명하다.

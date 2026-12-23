@@ -4,6 +4,10 @@ import { W, H } from '../render/stage.js';
 import { text, rrect, progressRing, frostPanel } from '../render/draw.js';
 import { drawLogo, subtitle } from '../render/logo.js';
 import { posePicto, actionIcon } from '../render/icons.js';
+import { TITLE_BG } from '../render/titleBg.js';
+
+// 타이틀 배경 그림 (제목 '주토피아 겨울축제' 포함) — 불러오기 전에는 예전 무대 + 로고
+const bgImg = typeof Image !== 'undefined' ? Object.assign(new Image(), { src: TITLE_BG }) : null;
 
 export class TitleScene {
   constructor(app) { this.app = app; }
@@ -35,10 +39,14 @@ export class TitleScene {
     const app = this.app;
     const t = now / 1000;
     const beat = t * (100 / 60);
-    app.stage.draw(ctx, { t, beat, intensity: 0.5, dt, scene: 'finale', fireworks: 'gentle' });
-    // 로고
-    drawLogo(ctx, W / 2, 230, 0.92, t);
-    if (CONFIG.ui.subtitle) subtitle(ctx, CONFIG.ui.subtitle, W / 2, 360, 34);
+    const hasBg = bgImg && bgImg.complete && bgImg.naturalWidth;
+    if (hasBg) {
+      ctx.drawImage(bgImg, 0, 0, W, H); // 배경 그림 (제목 포함)
+    } else {
+      app.stage.draw(ctx, { t, beat, intensity: 0.5, dt, scene: 'finale', fireworks: 'gentle' });
+      drawLogo(ctx, W / 2, 230, 0.92, t);
+    }
+    if (CONFIG.ui.subtitle) subtitle(ctx, CONFIG.ui.subtitle, W / 2, hasBg ? 640 : 360, 34);
 
     // 시작 안내 (서리 유리 패널)
     frostPanel(ctx, 540, 770, 840, 190, { r: 34 });
@@ -56,8 +64,10 @@ export class TitleScene {
     const D = CONFIG.difficulty[app.settings.difficulty || 'normal'];
     const acts = [...D.actions, ...(D.turns && app.settings.turnNotes !== false ? ['TURN'] : [])];
     const x0 = W / 2 - ((acts.length - 1) * 88) / 2;
-    acts.forEach((a, i) => actionIcon(ctx, a, x0 + i * 88, 428, 28, { lit: Math.floor(now / 600) % acts.length === i }));
-    text(ctx, `${acts.length}가지 동작 · 조합해서 공연을 완성!`, W / 2, 482, { size: 24, weight: 400, color: '#fff', stroke: '#26173d', strokeW: 6 });
+    // 배경 그림이 있으면 제목을 가리지 않도록 위쪽 하늘에
+    const iy = hasBg ? 64 : 428;
+    acts.forEach((a, i) => actionIcon(ctx, a, x0 + i * 88, iy, 28, { lit: Math.floor(now / 600) % acts.length === i }));
+    text(ctx, `${acts.length}가지 동작 · 조합해서 공연을 완성!`, W / 2, iy + 54, { size: 24, weight: 400, color: '#fff', stroke: '#26173d', strokeW: 6 });
 
     // 운영자 버튼 (마우스)
     app.button('settings', 40, 960, 200, 70, '⚙ 설정', () => app.panel.toggle(true), { color: '#d9ccff' });

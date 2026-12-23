@@ -70,7 +70,7 @@ export class ReadyScene {
         const idx = readyOnes.map((s) => s.i);
         const n = app.hub.lock(idx);
         app.sfx.count(0);
-        app.go(app.settings.skipTutorial ? 'play' : 'tutorial', { players: n });
+        app.go('select', { players: n }); // 준비 완료 → 곡 선택
         return;
       }
     }
@@ -83,7 +83,7 @@ export class ReadyScene {
     if (code === 'Enter' || code === 'Space') {
       // 운영자: 지금 인식된 사람 전원으로 바로 시작
       const present = this._presentSlots();
-      if (present.length) { const n = this.app.hub.lock(present.map((s) => s.i)); this.app.go(this.app.settings.skipTutorial ? 'play' : 'tutorial', { players: n }); }
+      if (present.length) { const n = this.app.hub.lock(present.map((s) => s.i)); this.app.go('select', { players: n }); }
     }
   }
 
@@ -100,7 +100,8 @@ export class ReadyScene {
     rrect(ctx, VIEW.x, VIEW.y, VIEW.w, VIEW.h, 18); ctx.clip();
     const v = app.camera.video;
     if (app.camera.status === 'on' && v.videoWidth) {
-      ctx.save(); ctx.translate(VIEW.x + VIEW.w, VIEW.y); ctx.scale(-1, 1);
+      ctx.save();
+      if (!app.settings.cameraFlip) { ctx.translate(VIEW.x + VIEW.w, VIEW.y); ctx.scale(-1, 1); } else ctx.translate(VIEW.x, VIEW.y); // 반전 카메라는 이미 거울 영상
       ctx.drawImage(v, 0, 0, VIEW.w, VIEW.h); ctx.restore();
       ctx.fillStyle = 'rgba(20,6,50,0.25)'; ctx.fillRect(VIEW.x, VIEW.y, VIEW.w, VIEW.h);
     } else {
@@ -166,6 +167,8 @@ export class ReadyScene {
       text(ctx, '곧 시작합니다!', W / 2, 680, { size: 48, stroke: '#14062b' });
     }
     app.button('back', 40, 990, 180, 64, '← 처음', () => app.go('title'), { color: '#d9ccff', size: 26 });
+    // 카메라 좌우 반전 (카메라 화면을 보며 바로 켜고 끄기: 손을 든 쪽이 반대로 나오면 누름)
+    app.button('flip', 240, 990, 260, 64, (app.settings.cameraFlip ? '● ' : '') + '⇆ 카메라 반전', () => app.setSetting('cameraFlip', !app.settings.cameraFlip), { color: app.settings.cameraFlip ? '#7dff9a' : '#d9ccff', size: 24 });
     if (present.length) app.button('go', W - 300, 990, 260, 64, '바로 시작', () => this.key('Enter'), { color: '#ffd23e', size: 28 });
     app.stage.drawFx(ctx, dt);
   }
